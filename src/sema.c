@@ -69,9 +69,10 @@ static Symbol *lookup(Scope *scope, const char *name, Loc loc)
     if (sym && sym->pending && !(scope->proc && scope->proc->reentrant))
         error_at(loc, "%s is not declared (only a REENTRANT procedure can use a "
                  "REENTRANT procedure declared after it)", name);
-    /* PL/M-80's port I/O (the 8080's IN and OUT) has no 6809 counterpart */
+    /* PL/M-80's port I/O (the 8080's IN and OUT) has no 6801 counterpart:
+       its ports are memory-mapped */
     if (!sym && (!strcmp(name, "INPUT") || !strcmp(name, "OUTPUT")))
-        error_at(loc, "%s is not supported: the 6809 has no I/O ports; declare a BYTE "
+        error_at(loc, "%s is not supported: the 6801 has no I/O instructions; declare a BYTE "
                  "variable AT the device's address", name);
     if (!sym)
         error_at(loc, "%s is not declared", name);
