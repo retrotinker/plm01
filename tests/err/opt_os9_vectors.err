@@ -1,1 +1,0 @@
-plmc01: --vectors cannot be used with --os9 (OS-9 modules are position-independent)

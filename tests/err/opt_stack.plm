@@ -1,3 +1,0 @@
-/* PLMCARGS: --os9 --stack 512 */
-T: DO;
-END T;

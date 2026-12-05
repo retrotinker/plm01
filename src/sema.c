@@ -30,7 +30,6 @@ Vec sema_public_labels;
 int sema_carry, sema_half, sema_result;
 int sema_uses_copy, sema_uses_time, sema_uses_parity, sema_uses_memory;
 Proc *sema_interrupt[INTERRUPTS];
-int sema_pic;       /* compiling an --os9 module */
 int sema_main;      /* the main module (outer level has statements) */
 Vec sema_public_procs;
 
@@ -491,8 +490,6 @@ static int take_value(Symbol *sym, InitList *l, Type t, Scope *scope)
         if (t == TY_BYTE && iv->value > 0xff)
             error_at(it->loc, "an initial value for a BYTE must be from 0 to 255");
     }
-    if (iv->addr && sym->init == INIT_DATA && sema_pic)
-        error_at(it->loc, "DATA in an --os9 module cannot hold addresses (use INITIAL)");
     vec_push(&sym->init_vals, iv);
     return 1;
 }
@@ -639,9 +636,6 @@ static void declare_var(VarDecl *v, Scope *scope)
     if (sym->init == INIT_INITIAL && sym->absolute && !sema_main)
         error_at(v->init->loc, "INITIAL ... AT a number must be in the main module (the one "
                  "with statements), which stores the values at start-up");
-    if (sema_pic && sym->init == INIT_INITIAL && sym->in_code)
-        error_at(v->init->loc, "INITIAL ... AT a DATA variable cannot be used with --os9 "
-                 "(DATA is in the module, which is read-only)");
     /* a REENTRANT procedure's variables are in its stack frame, except DATA
        (read-only) and variables AT a fixed address or AT a static variable */
     if (scope->proc && scope->proc->reentrant && !sym->in_code
@@ -735,8 +729,6 @@ static void declare_proc(Proc *p, Scope *scope)
         if (p->ret != TY_NONE || p->params.len)
             error_at(p->interrupt_loc, "INTERRUPT procedure %s must be untyped and have no "
                      "parameters", p->name);
-        if (sema_pic)
-            error_at(p->interrupt_loc, "INTERRUPT procedures cannot be used in an --os9 module");
         if (n >= INTERRUPTS)
             error_at(p->interrupt_loc, "INTERRUPT %d: the 6809's interrupts are 0 (IRQ), "
                      "1 (FIRQ) and 2 (NMI)", n);
@@ -1058,9 +1050,6 @@ static void check_stmt(Stmt *s, Scope *scope)
         break;
     case S_ENABLE:
     case S_DISABLE:
-        if (sema_pic)
-            error_at(s->loc, "ENABLE and DISABLE cannot be used in an --os9 module");
-        break;
     case S_HALT:
     case S_NULL:
         break;
@@ -1125,7 +1114,7 @@ void sema_program(Program *prog)
     Scope *pre = scope_new(NULL, NULL);
     pre->id = -1;
     /* (__end: where ld09 puts the end of the program's data) */
-    predeclare(pre, "MEMORY", PRE_MEMORY, TY_BYTE, 1, sema_pic ? "RT_MEMORY" : "__end");
+    predeclare(pre, "MEMORY", PRE_MEMORY, TY_BYTE, 1, "__end");
     predeclare(pre, "STACKPTR", PRE_STACKPTR, TY_ADDRESS, 0, "RT_STACKPTR");
     Scope *global = scope_new(pre, NULL);
 

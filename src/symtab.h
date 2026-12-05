@@ -10,8 +10,7 @@ typedef enum SymKind { SYM_VAR, SYM_PROC, SYM_LABEL } SymKind;
    program's, so declarations hide them */
 typedef enum Predef { PRE_NONE, PRE_MEMORY, PRE_STACKPTR } Predef;
 
-/* where a variable lives: at a fixed place (in memory, or in an --os9
-   data area), or in the stack frame of a REENTRANT procedure (Y-relative) */
+/* where a variable lives: at a fixed place in memory, or in the stack frame of a REENTRANT procedure (Y-relative) */
 typedef enum Storage { ST_STATIC, ST_FRAME } Storage;
 
 typedef struct Symbol {

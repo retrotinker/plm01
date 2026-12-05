@@ -1,5 +1,5 @@
-/* DATA with fewer values than its storage: the rest reads as 0, in the
-   code's image (RMB) and in an OS-9 module, where the os9 suite runs it */
+/* DATA with fewer values than its storage: the rest reads as 0 (RMB in
+   the code's image) */
 DATAREST: DO;
 PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
 DECLARE D (4) BYTE DATA (7);

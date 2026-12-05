@@ -19,7 +19,6 @@
 
 static FILE *out;
 static int label_no;
-static int pic;             /* --os9: PC-relative code, U-relative data */
 static int last_comment_line, last_comment_file;
 
 static int new_label(void)
@@ -71,25 +70,13 @@ static const Symbol *find_var(const char *name)
     return NULL;
 }
 
-/* how a variable is addressed in an --os9 module: U-relative in the data
-   area, PC-relative if it is stored with the code (DATA), or plainly if it
-   is at a fixed address (AT n) */
-static const char *pic_suffix(const char *name)
-{
-    const Symbol *v = find_var(name);
-    if (v && v->absolute)
-        return "";
-    return v && v->in_code ? ",PCR" : ",U";
-}
-
 static int in_frame(const Symbol *v)
 {
     return v && v->storage == ST_FRAME;
 }
 
 /* operand naming a variable, or the byte `offset` bytes into it: absolute,
-   or relative to U (the data area) in position-independent mode, or to Y
-   (the frame) for a REENTRANT procedure's variable */
+   or relative to Y (the frame) for a REENTRANT procedure's variable */
 static const char *var_ref(const char *name, unsigned offset)
 {
     static char bufs[4][80];
@@ -100,10 +87,7 @@ static const char *var_ref(const char *name, unsigned offset)
     if (offset)
         snprintf(off, sizeof off, "+%u", offset & 0xffff);
     const Symbol *v = find_var(name);
-    /* in an OS-9 process DP is the data area's page, not 0: a variable AT
-       a fixed address is reached extended (>), never direct */
-    snprintf(b, sizeof bufs[0], "%s%s%s%s", pic && v && v->absolute ? ">" : "", name, off,
-             in_frame(v) ? ",Y" : pic ? pic_suffix(name) : "");
+    snprintf(b, sizeof bufs[0], "%s%s%s", name, off, in_frame(v) ? ",Y" : "");
     return b;
 }
 
@@ -128,16 +112,15 @@ static const char *ext(const Symbol *s)
     return s->asm_name;
 }
 
-/* call or jump to a label: absolute JSR/JMP, or LBSR/LBRA when the code
-   must be position-independent */
+/* call or jump to a label */
 static void emit_call(const char *label)
 {
-    emit("%s\t%s", pic ? "LBSR" : "JSR", label);
+    emit("JSR\t%s", label);
 }
 
 static void emit_jump(const char *label)
 {
-    emit("%s\t%s", pic ? "LBRA" : "JMP", label);
+    emit("JMP\t%s", label);
 }
 
 /* the same for a routine of the runtime or the hooks */
@@ -263,7 +246,7 @@ static void gen_base_x(const Symbol *sym)
 {
     if (sym->base)
         emit("LDX\t%s", var_ref(sym->base->asm_name, 0));
-    else if ((pic && !sym->absolute) || in_frame(sym))
+    else if (in_frame(sym))
         emit("LEAX\t%s", var_ref(sym->asm_name, 0));
     else
         emit("LDX\t#%s", sym->asm_name);
@@ -480,25 +463,15 @@ static void gen_addr(const Expr *e)
 
     if (!v) {                                   /* .(constant list) */
         int l = pool_label(e);
-        if (pic) {
-            emit("LEAX\tL%d,PCR", l);
-            emit("TFR\tX,D");
-        } else {
-            emit("LDD\t#L%d", l);
-        }
+        emit("LDD\t#L%d", l);
         return;
     }
     if (v->sym->kind == SYM_PROC) {             /* entry point */
-        if (pic) {
-            emit("LEAX\t%s,PCR", ext(v->sym));
-            emit("TFR\tX,D");
-        } else {
-            emit("LDD\t#%s", ext(v->sym));
-        }
+        emit("LDD\t#%s", ext(v->sym));
         return;
     }
     if (fixed_location(v, &off)) {
-        if ((pic && !v->sym->absolute) || in_frame(v->sym)) {
+        if (in_frame(v->sym)) {
             emit("LEAX\t%s", var_ref(v->sym->asm_name, off));
             emit("TFR\tX,D");
         } else if (off) {
@@ -1235,7 +1208,7 @@ static const char *addr_text(const InitVal *iv)
 }
 
 /* the initialized bytes of v, as FCB/FDB lines after `label`.  A template
-   (for copying into an --os9 data area) has 0 for addresses, which the
+   (for copying to an INITIAL AT a number) has 0 for addresses, which the
    startup code fills in, and stops after the last initialized byte. */
 static void emit_init(const Symbol *v, const char *label, int is_template)
 {
@@ -1266,18 +1239,16 @@ static void emit_init(const Symbol *v, const char *label, int is_template)
         emit("RMB\t%u", rest);      /* the image, so DATA's rest reads as 0) */
 }
 
-static int *tpl;                    /* --os9: template label per sema_vars entry */
-static unsigned long data_area_size; /* --os9: the variables' and MEMORY's bytes */
+static int *tpl;                    /* template label per sema_vars entry */
 
-/* INITIAL values copied in at start-up: all of them in an --os9 module,
-   and elsewhere those AT a number (which an object file can't ORG to) */
+/* INITIAL values copied in at start-up: those AT a number (which an object
+   file can't ORG to) */
 static int needs_template(const Symbol *v)
 {
-    return (pic || v->absolute) && v->init == INIT_INITIAL && v->init_vals.len;
+    return v->absolute && v->init == INIT_INITIAL && v->init_vals.len;
 }
 
-/* copy each template into its variable, then store the initial addresses
-   (in an --os9 module, they depend on where things were loaded) */
+/* copy each template into its variable, then store the initial addresses */
 static void emit_initial_prologue(void)
 {
     for (int i = 0; i < sema_vars.len; i++) {
@@ -1289,10 +1260,7 @@ static void emit_initial_prologue(void)
             n += ((InitVal *)v->init_vals.items[k])->size;
         fprintf(out, "; INITIAL %s\n", v->name);
         emit("LEAX\tL%d,PCR", tpl[i]);
-        if (v->absolute)
-            emit("LDY\t#%s", v->asm_name);
-        else
-            emit("LEAY\t%s", var_ref(v->asm_name, 0));
+        emit("LDY\t#%s", v->asm_name);
         emit("LDD\t#%u", n);
         call_rt("RT_COPY");
         unsigned off = 0;
@@ -1512,56 +1480,6 @@ static void emit_frame(const Proc *p)
     }
 }
 
-/* --os9: the variables as offsets in the data area (U-relative), all in
-   the common block RT_DATA, which crtplmos9.o checks is at its start; the
-   offsets come before the code, so that as09 can use short forms.  Then
-   MEMORY (--memory bytes).  Aliases of DATA variables, which are labels
-   in the code, come after it (emit_code_aliases). */
-static void emit_data_area(unsigned memory)
-{
-    unsigned long off = 0;
-
-    fprintf(out, "\n; variables: offsets in the data area (U-relative)\n");
-    if (sema_goto_out) {
-        fprintf(out, "RT_MAINS\tEQU\t%lu\t\t; main program's S\n", off);
-        off += 2;
-    }
-    if (sema_carry || sema_half) {
-        fprintf(out, "RT_CC\tEQU\t%lu\t\t; carry (bit 0) and half carry of the last + - ...\n", off);
-        off += 1;
-    }
-    if (sema_result) {
-        fprintf(out, "RT_RES\tEQU\t%lu\t\t; and its result, for ZERO SIGN PARITY\n", off);
-        off += 2;
-    }
-    for (int i = 0; i < sema_vars.len; i++) {
-        const Symbol *v = sema_vars.items[i];
-        if (v->init == INIT_DATA || in_frame(v) || v->at)
-            continue;                       /* in the code, on the stack, or an alias */
-        fprintf(out, "%s\tEQU\t%lu\n", v->asm_name, off);
-        off += var_bytes(v);
-    }
-    for (int i = 0; i < sema_vars.len; i++) {
-        const Symbol *v = sema_vars.items[i];
-        if (v->at && v->init != INIT_DATA && !in_frame(v) && !v->in_code)
-            fprintf(out, "%s\tEQU\t%s\n", v->asm_name, at_text(v));
-    }
-    fprintf(out, "RT_MEMORY\tEQU\t%lu\t\t; MEMORY (--memory: %u bytes)\n", off, memory);
-    off += memory;
-    if (off > 0xffff)
-        fatal("the variables and MEMORY take more than 65535 bytes");
-    data_area_size = off;
-}
-
-static void emit_code_aliases(void)
-{
-    for (int i = 0; i < sema_vars.len; i++) {
-        const Symbol *v = sema_vars.items[i];
-        if (v->at && v->init != INIT_DATA && !in_frame(v) && v->in_code)
-            fprintf(out, "%s\tEQU\t%s\t\t; (an alias of DATA)\n", v->asm_name, at_text(v));
-    }
-}
-
 /* the variables, in declaration order (an alias may span several), then
    the aliases, in an as09 object's .DATA */
 static void emit_variables(void)
@@ -1778,40 +1696,12 @@ void codegen(FILE *f, const Program *prog, const CodegenOptions *opt)
     label_no = 0;
     npools = 0;
     last_comment_line = last_comment_file = 0;
-    pic = opt->os9;
     tpl = xcalloc(sema_vars.len ? (size_t)sema_vars.len : 1, sizeof *tpl);
     for (int i = 0; i < sema_vars.len; i++)
         if (needs_template(sema_vars.items[i]))
             tpl[i] = new_label();
     imports.len = 0;
-    if (!pic)
-        build_images();
-
-    if (opt->os9) {
-        /* an OS-9 program module's object, for as09, ld09 -i (data at 0)
-           and objcopy09 -O os9, which writes the module header, name and
-           CRC: position-independent code (LBSR, ,PCR) in .TEXT, the
-           variables U-relative in the common block RT_DATA, the start of
-           the data area.  The offsets come first, for short forms. */
-        fprintf(out, "; generated by plmc01 from %s (OS-9 module, for as09, ld09 -i and "
-                "objcopy09 -O os9)\n", src_name);
-        emit(".TEXT");
-        emit("EXPORT\tPLM_MAIN");
-        emit_data_area(opt->memory);
-        emit_code(prog, 1);
-        emit_pools();
-        emit_code_aliases();
-        fprintf(out, "\n\t.DATA\n");
-        fprintf(out, "RT_DATA\tCOMM\t%lu\t\t; the variables and MEMORY\n",
-                data_area_size ? data_area_size : 1);
-        emit(".TEXT");
-        if (imports.len)
-            fputc('\n', out);
-        for (int k = 0; k < imports.len; k++)
-            emit("IMPORT\t%s", (const char *)imports.items[k]);
-        emit("END");
-        return;
-    }
+    build_images();
 
     /* an object for as09 and ld09: code, DATA, templates and constant lists
        in .TEXT, the variables in .DATA, in declaration order (as one

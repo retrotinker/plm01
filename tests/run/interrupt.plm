@@ -1,5 +1,4 @@
 /* PLMCARGS: --vectors */
-/* NOT-OS9: OS-9 programs can't have interrupt procedures */
 /* INTERRUPT procedures, ENABLE and DISABLE (PL/M-80 manual 8.1.6), driven
    by sim6809's interrupt lines and timer, reached through AT variables.
    Expected values in comments. */

@@ -6,7 +6,6 @@
 #include "sema.h"
 #include "util.h"
 
-#include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,8 +18,6 @@ static void usage(FILE *f)
             "  -o FILE       output assembly file, for as09 (default: stdout)\n"
             "  -I DIR        look for $INCLUDE files in DIR too\n"
             "  --vectors     also emit the vector table at $FFF0 (link with vectors.ld)\n"
-            "  --os9         generate a position-independent OS-9 program module\n"
-            "  --memory N    with --os9: bytes of the data area for MEMORY (default 0)\n"
             "  --tokens      print the token stream and stop\n"
             "  --ast         print the syntax tree and stop\n"
             "  -h, --help    print this summary\n"
@@ -36,31 +33,10 @@ static char *read_file(const char *path)
     return text;
 }
 
-/* decimal, 0x hex, $ hex, or PL/M-style trailing H */
-static int parse_addr(const char *s, unsigned long *out)
-{
-    char *end;
-    int base = 0;
-    size_t n = strlen(s);
-
-    if (*s == '$') {
-        s++;
-        base = 16;
-    } else if (n > 1 && (s[n - 1] == 'H' || s[n - 1] == 'h')) {
-        base = 16;
-    }
-    errno = 0;
-    *out = strtoul(s, &end, base);
-    if (base == 16 && (*end == 'H' || *end == 'h'))
-        end++;
-    return *s && !*end && !errno && *out <= 0xffff;
-}
-
 int main(int argc, char **argv)
 {
     const char *path = NULL, *out_path = NULL;
-    int tokens = 0, ast = 0, vectors = 0, os9 = 0, memory_given = 0;
-    unsigned long memory = 0;
+    int tokens = 0, ast = 0, vectors = 0;
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -76,25 +52,10 @@ int main(int argc, char **argv)
             ast = 1;
         } else if (!strcmp(a, "--vectors")) {
             vectors = 1;
-        } else if (!strcmp(a, "--os9")) {
-            os9 = 1;
-        } else if (!strcmp(a, "--obj")) {
-            fatal("--obj is gone (0.7.0): every module is an object for ld09");
-        } else if (!strcmp(a, "--name")) {
-            fatal("--name is gone (0.7.0): objcopy09 names the module (objcopy09 -O os9 -n NAME)");
-        } else if (!strcmp(a, "--stack")) {
-            fatal("--stack is gone (0.7.0): objcopy09 sets the stack size (objcopy09 -O os9 "
-                  "-d N; plm01 uses -d 256)");
-        } else if (!strcmp(a, "--memory") && i + 1 < argc) {
-            if (!parse_addr(argv[++i], &memory))
-                fatal("bad --memory size '%s' (0 to 65535 bytes)", argv[i]);
-            memory_given = 1;
         } else if (!strcmp(a, "-I") && i + 1 < argc) {
             lex_add_include_dir(argv[++i]);
         } else if (!strcmp(a, "-o") && i + 1 < argc) {
             out_path = argv[++i];
-        } else if (!strcmp(a, "--org")) {
-            fatal("--org is gone (0.7.0): ld09 places the program (ld09 -TADDR)");
         } else if (a[0] != '-' && !path) {
             path = a;
         } else {
@@ -107,11 +68,6 @@ int main(int argc, char **argv)
         return 2;
     }
 
-    if (os9 && vectors)
-        fatal("--vectors cannot be used with --os9 (OS-9 modules are position-independent)");
-    if (memory_given && !os9)
-        fatal("--memory is only used with --os9 (elsewhere MEMORY is all memory after the program)");
-
     src_name = path;
     char *text = read_file(path);
     if (tokens) {
@@ -123,10 +79,9 @@ int main(int argc, char **argv)
         ast_dump(prog);
         return 0;
     }
-    sema_pic = os9;
     sema_program(prog);
 
-    CodegenOptions opt = { vectors, os9, (unsigned)memory };
+    CodegenOptions opt = { vectors };
     FILE *f = stdout;
     if (out_path && !(f = fopen(out_path, "w")))
         fatal("%s: %s", out_path, strerror(errno));

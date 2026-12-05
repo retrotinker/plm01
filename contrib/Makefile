@@ -2,7 +2,7 @@
 
 all: hello sum
 
-# Supported TARGET values are "sim" (the default) and "os9"
+# Supported TARGET values: "sim" (the default)
 TARGET ?= sim
 
 PLM01_SHARE = /usr/share/plm01
@@ -27,21 +27,9 @@ ifeq ($(TARGET), sim)
 
 %: %.s19
 	$(SIM6809) $<
-else ifeq ($(TARGET), os9)
-# an OS-9 program module: linked with its data at 0 (-i), then given its
-# header, name and CRC by objcopy09
-%.s: %.plm
-	$(PLMC) --os9 -o $@ $<
-
-%.mod: %.o
-	$(LD09) -i -L$(RUNTIME) -L$(RUNTIME)/os9 -o $*.aout -Cplmos9 $< -lhooks -lplm
-	$(OBJCOPY09) -O os9 -n $* -v 1 -d 256 $*.aout $@
-
-%: %.mod
-	$(SIM6809) --os9 $<
 else
 $(error unknown TARGET: $(TARGET))
 endif
 
 clean:
-	rm -f *.s *.o *.aout *.s19 *.mod
+	rm -f *.s *.o *.aout *.s19

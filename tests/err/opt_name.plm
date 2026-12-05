@@ -1,3 +1,0 @@
-/* PLMCARGS: --os9 --name FOO */
-T: DO;
-END T;

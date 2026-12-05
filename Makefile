@@ -31,29 +31,25 @@ RUNTIME_DIRS := $(sort $(dir $(wildcard runtime/*/hooks.s)))
 
 # the runtime for ld09, built in place so that -L runtime -L runtime/TARGET
 # finds it in the source tree as in the installed one: crtplm.o (the
-# start-up code, ld09 -Cplm; crtplmos9.o for OS-9 modules, -Cplmos9),
+# start-up code, ld09 -Cplm),
 # libplm.a (one module per routine, so ld09 links only those a program
 # uses) and each target's libhooks.a
 RT_MODULES := mul16 div16 copy time parity
 RT_LIB_OBJS := $(RT_MODULES:%=runtime/%.o)
 HOOK_LIBS := $(patsubst %/hooks.s,%/libhooks.a,$(wildcard runtime/*/hooks.s))
-RUNTIME_LIBS := runtime/crtplm.o runtime/crtplmos9.o runtime/libplm.a $(HOOK_LIBS)
+RUNTIME_LIBS := runtime/crtplm.o runtime/libplm.a $(HOOK_LIBS)
 MANPAGES := docs/man/plmc01.1
 
 N ?= 200
-OS9N ?= 25
 FLEXN ?= 25
 
-.PHONY: all runtime install rpm srpm docs test man-test rt-test lex-test parse-test err-test run-test obj-test coco-test xroar-test os9-test nitros9-test flex-test dragonflex-test simon6809-test kswichit-test searle6809-test fuzz-test run clean
+.PHONY: all runtime install rpm srpm docs test man-test rt-test lex-test parse-test err-test run-test obj-test coco-test xroar-test flex-test dragonflex-test simon6809-test kswichit-test searle6809-test fuzz-test run clean
 
 all: $(PLMC) runtime
 
 runtime: $(RUNTIME_LIBS)
 
 runtime/crtplm.o: runtime/crt0.s
-	$(AS09) -o $@ $<
-
-runtime/crtplmos9.o: runtime/crt0os9.s
 	$(AS09) -o $@ $<
 
 runtime/%.o: runtime/%.s
@@ -92,7 +88,7 @@ install: all
 	install -m 755 $(PLMC) $(DESTDIR)$(BINDIR)
 	install -m 644 $(MANPAGES) $(DESTDIR)$(MANDIR)/man1
 	install -d $(DESTDIR)$(DATADIR)/plm01/runtime
-	install -m 644 runtime/*.ld runtime/*.s runtime/crtplm.o runtime/crtplmos9.o \
+	install -m 644 runtime/*.ld runtime/*.s runtime/crtplm.o \
 		runtime/libplm.a $(DESTDIR)$(DATADIR)/plm01/runtime
 	for d in $(RUNTIME_DIRS); do \
 		install -d $(DESTDIR)$(DATADIR)/plm01/$$d && \
@@ -135,19 +131,13 @@ srpm: $(TARBALL) $(DOCPATCH)
 
 .FORCE:
 
-test: rt-test man-test lex-test parse-test err-test run-test obj-test coco-test xroar-test os9-test nitros9-test flex-test dragonflex-test simon6809-test kswichit-test searle6809-test fuzz-test
+test: rt-test man-test lex-test parse-test err-test run-test obj-test coco-test xroar-test flex-test dragonflex-test simon6809-test kswichit-test searle6809-test fuzz-test
 
 rt-test man-test lex-test parse-test err-test run-test obj-test coco-test xroar-test: all
 	tests/run_tests.sh $(@:-test=)
 
 fuzz-test: all
 	tests/run_tests.sh fuzz $(N)
-
-os9-test: all
-	tests/run_tests.sh os9 $(OS9N)
-
-nitros9-test: all
-	tests/run_tests.sh nitros9
 
 flex-test: all
 	tests/run_tests.sh flex $(FLEXN)

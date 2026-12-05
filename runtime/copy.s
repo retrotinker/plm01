@@ -1,6 +1,6 @@
 ; RT_COPY: copy D bytes (D > 0) from X to Y, upwards (X and Y end past
-; the bytes).  Used by --os9 programs to load INITIAL values into the data
-; area, and by MOVE.  Preserves U.
+; the bytes).  Used to copy INITIAL values to their place AT a number at
+; start-up, and by MOVE.  Preserves U.
 	.TEXT
 	EXPORT	RT_COPY
 RT_COPY	PSHS	D

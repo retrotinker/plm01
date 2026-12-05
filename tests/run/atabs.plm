@@ -1,7 +1,7 @@
 /* LDARGS: -T0100 */
 /* AT with a number: variables at fixed addresses, here sim6809's MMIO
-   ports and some RAM.  (The LDARGS line keeps this test out of the os9
-   suites, whose memory protection forbids fixed addresses.) */
+   ports and some RAM.  (The LDARGS line keeps this test to the run
+   suite, as the fixed addresses are the simulator's.) */
 ATABS: DO;
 DECLARE OUTCH BYTE AT (0FF00H);                 /* putch port */
 DECLARE (DECHI, DECLO) BYTE AT (0FF04H);        /* print-decimal port */

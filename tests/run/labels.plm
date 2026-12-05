@@ -2,7 +2,7 @@
 LBLS: DO;
 PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
 DECLARE (AGAIN, DONE) LABEL, RESTART LABEL PUBLIC;
-/* EXTERNAL: a label in assembly code, here the sim/os9 hooks' EXIT entry,
+/* EXTERNAL: a label in assembly code, here the sim hooks' EXIT entry,
    which exits with the status in B */
 DECLARE EXIT LABEL EXTERNAL;
 DECLARE (I, N) BYTE;
