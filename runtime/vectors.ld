@@ -1,5 +1,5 @@
-/* ld09 script for plmc09 --vectors programs: as ld09's default layout
-   (code at -T's address, then the data), with segment 15, plmc09's vector
+/* ld09 script for plmc01 --vectors programs: as ld09's default layout
+   (code at -T's address, then the data), with segment 15, plmc01's vector
    table, at $FFF0.  ld09 writes S-records itself, each section at its
    address (an a.out file, and so objcopy09, would fill the gap between
    the data and $FFF0):
@@ -45,5 +45,5 @@ SECTIONS
         KEEP(*(LOC15))
     }
 
-    ASSERT(SIZEOF(.vectors) == 16, "the vector table (plmc09 --vectors) must be 16 bytes")
+    ASSERT(SIZEOF(.vectors) == 16, "the vector table (plmc01 --vectors) must be 16 bytes")
 }

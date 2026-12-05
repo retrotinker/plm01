@@ -1,8 +1,8 @@
-; plm09 hooks for Wichit Sirichote's 6809 Microprocessor Kit (2017,
+; plm01 hooks for Wichit Sirichote's 6809 Microprocessor Kit (2017,
 ; kswichit.net/6809/6809.htm) with its monitor (version 3 or later).
 ;
 ; Build and run:
-;     plmc09 -o prog.s prog.plm
+;     plmc01 -o prog.s prog.plm
 ;     as09 -o prog.o prog.s
 ;     ld09 -T0200 -Lruntime -Lruntime/kswichit -o prog.out -Cplm prog.o -lhooks -lplm
 ;     objcopy09 -O srec prog.out prog.s19
@@ -22,7 +22,7 @@
 ; the monitor's routines, whose addresses change from one monitor version
 ; to the next.
 ;
-; Hook ABI: see the plmc09 manual.  Arguments arrive as 16-bit words, the last
+; Hook ABI: see the plmc01 manual.  Arguments arrive as 16-bit words, the last
 ; one also in D; BYTE results in B, ADDRESS results in D; any register but S
 ; may be changed.
 

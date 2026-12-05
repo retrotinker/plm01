@@ -1,4 +1,4 @@
-/* plmc09 recursive-descent parser.
+/* plmc01 recursive-descent parser.
  *
  * program  := IDENT ':' DO ';' block END [IDENT] ';'
  * block    := { declaration } { statement }

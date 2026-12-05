@@ -1,4 +1,4 @@
-/* plmc09 lexer */
+/* plmc01 lexer */
 #ifndef LEXER_H
 #define LEXER_H
 

@@ -4,7 +4,7 @@
 usage: rpmdocs.py DATADIR FILE...
 
 Edits each Markdown or man page FILE in place, for a package that installs
-the runtime in DATADIR/plm09/runtime (make install DATADIR=...):
+the runtime in DATADIR/plm01/runtime (make install DATADIR=...):
 
   - an "installed-paths" block replaces the "source-paths" block after it;
     in Markdown:
@@ -20,7 +20,7 @@ the runtime in DATADIR/plm09/runtime (make install DATADIR=...):
   - elsewhere, "-I runtime", ld09's "-Lruntime" and "-Sruntime/..." and
     every path starting "runtime/" name the installed directory instead.
 
-make rpm uses it to make the patch that plm09.spec applies.  It fails if a
+make rpm uses it to make the patch that plm01.spec applies.  It fails if a
 file doesn't change or still has a source-tree runtime path.
 """
 import re
@@ -53,7 +53,7 @@ def convert(text, runtime, roff):
 def main():
     if len(sys.argv) < 3:
         sys.exit("usage: rpmdocs.py DATADIR FILE...")
-    runtime = sys.argv[1].rstrip("/") + "/plm09/runtime"
+    runtime = sys.argv[1].rstrip("/") + "/plm01/runtime"
     for path in sys.argv[2:]:
         with open(path) as f:
             old = f.read()

@@ -1,4 +1,4 @@
-/* plmc09 utilities: memory, diagnostics */
+/* plmc01 utilities: memory, diagnostics */
 #include "util.h"
 
 #include <errno.h>
@@ -86,7 +86,7 @@ void fatal(const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    fprintf(stderr, "plmc09: ");
+    fprintf(stderr, "plmc01: ");
     vfprintf(stderr, fmt, ap);
     fputc('\n', stderr);
     va_end(ap);

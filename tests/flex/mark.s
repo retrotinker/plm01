@@ -14,6 +14,6 @@ LOOP	LDA	,X+
 	BRA	LOOP
 END1	JSR	PCRLF
 	JMP	WARMS
-TEXT	FCC	"=== plm09 ==="
+TEXT	FCC	"=== plm01 ==="
 	FCB	0
 	END

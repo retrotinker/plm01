@@ -1,4 +1,4 @@
-; plm09 hooks for sim6809 (MMIO at $FF00), for ld09: libhooks.a, linked
+; plm01 hooks for sim6809 (MMIO at $FF00), for ld09: libhooks.a, linked
 ; with -L runtime/sim -lhooks.
 ;
 ; Hook ABI (see the manual): EXTERNAL procedures receive each argument as

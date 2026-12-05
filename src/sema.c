@@ -1,4 +1,4 @@
-/* plmc09 semantic analysis.
+/* plmc01 semantic analysis.
  *
  * Resolves names (declare before use, nested scopes), annotates every
  * expression with BYTE or ADDRESS, checks procedure use, and rejects

@@ -5,9 +5,9 @@ all: hello sum
 # Supported TARGET values are "sim" (the default) and "os9"
 TARGET ?= sim
 
-PLM09_SHARE = /usr/share/plm09
-RUNTIME = $(PLM09_SHARE)/runtime
-PLMC ?= plmc09
+PLM01_SHARE = /usr/share/plm01
+RUNTIME = $(PLM01_SHARE)/runtime
+PLMC ?= plmc01
 SIM6809 ?= sim6809
 AS09 ?= as09
 LD09 ?= ld09

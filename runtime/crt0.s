@@ -1,4 +1,4 @@
-; plm09 start-up code (as09; built as crtplm.o, which ld09 -Cplm links
+; plm01 start-up code (as09; built as crtplm.o, which ld09 -Cplm links
 ; first).  The hooks must define RT_STACKTOP and PLM_EXIT.
 ; RT_STACKTOP = 0 means "keep running on the caller's stack" (for example
 ; BASIC's, so PLM_EXIT can return with LDS RT_ENTRYS / RTS).

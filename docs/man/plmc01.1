@@ -1,8 +1,8 @@
-.TH PLMC09 1 2026-12-04 plm09 "plm09 Manual"
+.TH PLMC01 1 2026-12-04 plm01 "plm01 Manual"
 .SH NAME
-plmc09 \- PL/M-80 compiler for the Motorola 6809
+plmc01 \- PL/M-80 compiler for the Motorola 6809
 .SH SYNOPSIS
-.B plmc09
+.B plmc01
 .RB [ \-o
 .IR file ]
 .RB [ \-I
@@ -10,18 +10,18 @@ plmc09 \- PL/M-80 compiler for the Motorola 6809
 .RB [ \-\-vectors ]
 .I file.plm
 .br
-.B plmc09 \-\-os9
+.B plmc01 \-\-os9
 .RB [ \-o
 .IR file ]
 .RB [ \-\-memory
 .IR n ]
 .I file.plm
 .br
-.B plmc09
+.B plmc01
 .BR \-\-tokens | \-\-ast
 .I file.plm
 .SH DESCRIPTION
-.B plmc09
+.B plmc01
 compiles a PL/M-80 program, or one module of a program, into 6809
 assembly language for bcc09's
 .BR as09 (1),
@@ -65,9 +65,9 @@ They are in
 .\" source-paths
 the
 .I runtime
-directory of the plm09 source tree, installed in
-.IR DATADIR /plm09/runtime
-.RI ( /usr/local/share/plm09/runtime
+directory of the plm01 source tree, installed in
+.IR DATADIR /plm01/runtime
+.RI ( /usr/local/share/plm01/runtime
 by default).
 .\" /source-paths
 To assemble and link the output:
@@ -137,7 +137,7 @@ and the
 hooks, then made a module by objcopy09, which writes the header, the
 name and the CRC, with
 .B \-d
-bytes of stack in the data area (plm09 uses 256):
+bytes of stack in the data area (plm01 uses 256):
 .PP
 .RS
 .EX
@@ -217,7 +217,7 @@ An error in the program, or a file that couldn't be read or written.
 .B 2
 A usage error.
 .PP
-Before 0.7.0, plmc09 wrote lwasm source and had the options
+Before 0.7.0, plmc01 wrote lwasm source and had the options
 .B \-\-org
 (now ld09's
 .BR \-T ),
@@ -236,7 +236,7 @@ Compile, assemble, link and run a program in the simulator:
 .PP
 .RS
 .EX
-plmc09 \-o sum.s sum.plm
+plmc01 \-o sum.s sum.plm
 as09 \-o sum.o sum.s
 ld09 \-T0100 \-Lruntime \-Lruntime/sim \-o sum.out \-Cplm sum.o \-lhooks \-lplm
 objcopy09 \-O srec sum.out sum.s19
@@ -248,7 +248,7 @@ Build an OS-9 module:
 .PP
 .RS
 .EX
-plmc09 \-\-os9 \-o sum.s sum.plm
+plmc01 \-\-os9 \-o sum.s sum.plm
 as09 \-o sum.o sum.s
 ld09 \-i \-Lruntime \-Lruntime/os9 \-o sum.out \-Cplmos9 sum.o \-lhooks \-lplm
 objcopy09 \-O os9 \-n sum \-v 1 \-d 256 sum.out sum
@@ -261,8 +261,8 @@ util.plm:
 .PP
 .RS
 .EX
-plmc09 \-o main.s main.plm
-plmc09 \-o util.s util.plm
+plmc01 \-o main.s main.plm
+plmc01 \-o util.s util.plm
 as09 \-o main.o main.s
 as09 \-o util.o util.s
 ld09 \-T0100 \-Lruntime \-Lruntime/sim \-o demo.out \-Cplm main.o util.o \-lhooks \-lplm
@@ -275,7 +275,7 @@ A CoCo program, loaded at $3000, as a .BIN file for LOADM:
 .PP
 .RS
 .EX
-plmc09 \-o hello.s hello.plm
+plmc01 \-o hello.s hello.plm
 as09 \-o hello.o hello.s
 ld09 \-T3000 \-Lruntime \-Lruntime/coco \-o hello.out \-Cplm hello.o \-lhooks \-lplm
 objcopy09 \-O decb hello.out HELLO.BIN
@@ -287,12 +287,12 @@ objcopy09 \-O decb hello.out HELLO.BIN
 .BR objcopy09 (1),
 .BR sim6809 (1)
 .PP
-The plmc09 manual,
+The plmc01 manual,
 .\" installed-paths
-.\" .I /usr/share/doc/plm09-doc/plmc09.pdf
-.\" (in the plm09-doc package),
+.\" .I /usr/share/doc/plm01-doc/plmc01.pdf
+.\" (in the plm01-doc package),
 .\" source-paths
-.I docs/plmc09.pdf
-in the plm09 source tree,
+.I docs/plmc01.pdf
+in the plm01 source tree,
 .\" /source-paths
 describes the language, the hooks and the generated code in detail.

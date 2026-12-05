@@ -1,5 +1,5 @@
 /* An --obj program for the Color Computer, linked with
-   runtime/coco/plm09.link (code from $0E00): the main module.  It runs
+   runtime/coco/plm01.link (code from $0E00): the main module.  It runs
    in sim6809 with the fake ROM, and as a .BIN under XRoar (main.screen). */
 COBJ: DO;
 PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;

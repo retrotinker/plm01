@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# plm09 test runner.  Programs are assembled and linked by bcc09's as09,
+# plm01 test runner.  Programs are assembled and linked by bcc09's as09,
 # ld09 and objcopy09 ($AS09, $LD09, $OBJCOPY09), and run in sim6809
 # ($SIM6809), all from PATH by default.
 #   run_tests.sh rt|man|lex|parse|err|run|coco|xroar   run one suite
@@ -15,7 +15,7 @@ set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BUILD=$ROOT/build
-PLMC=$BUILD/plmc09
+PLMC=$BUILD/plmc01
 SIM=$(command -v "${SIM6809:-sim6809}") || { echo "${SIM6809:-sim6809} not found (https://github.com/retrotinker/sim6809)" >&2; exit 2; }
 OUT=$BUILD/tests
 # bcc09's assembler and linker (https://github.com/retrotinker/bcc09), and
@@ -31,12 +31,12 @@ mkdir -p "$OUT"
 ok()  { pass=$((pass + 1)); }
 bad() { fail=$((fail + 1)); echo "FAIL $1: $2"; }
 
-# compile $1 (a .plm file; more plmc09 options after $2) to $2.s and
+# compile $1 (a .plm file; more plmc01 options after $2) to $2.s and
 # assemble it to the object $2.o, with the listing $2.lst
 compile_plm() {
     local src=$1 base=$2
     shift 2
-    "$PLMC" "$@" -o "$base.s" "$src" 2>"$base.plmc09.err" || { cat "$base.plmc09.err"; return 1; }
+    "$PLMC" "$@" -o "$base.s" "$src" 2>"$base.plmc01.err" || { cat "$base.plmc01.err"; return 1; }
     "$AS09" -o "$base.o" -l "$base.lst" "$base.s" >"$base.as.err" 2>&1 ||
         { grep -B1 '^\*\*\*\*\*' "$base.as.err" || cat "$base.as.err"; return 1; }
 }
@@ -119,7 +119,7 @@ suite_rt() {
     done
 }
 
-suite_golden() {    # $1 = dir, $2 = plmc09 flag, $3 = expected extension
+suite_golden() {    # $1 = dir, $2 = plmc01 flag, $3 = expected extension
     local f name act
     for f in "$ROOT/tests/$1"/*.plm; do
         [ -e "$f" ] || continue
@@ -430,7 +430,7 @@ suite_os9() {
 # must mention every option its program's --help lists.
 suite_man() {
     local p o warn missing
-    for p in plmc09; do
+    for p in plmc01; do
         if [ ! -e "$ROOT/docs/man/$p.1" ]; then bad "man/$p" "no docs/man/$p.1"; continue; fi
         warn=$(groff -man -ww -z "$ROOT/docs/man/$p.1" 2>&1)
         [ -n "$warn" ] && { bad "man/$p" "groff warnings"; echo "$warn"; continue; }
@@ -716,7 +716,7 @@ suite_dragonflex() {
 import sys
 data = open(sys.argv[1], 'rb').read() if __import__('os').path.exists(sys.argv[1]) else b''
 text = data.replace(b'\0', b'').replace(b'\n', b'').replace(b'\r', b'\n').decode('latin-1')
-parts = text.split('=== plm09 ===\n')[1:]
+parts = text.split('=== plm01 ===\n')[1:]
 for i, name in enumerate(sys.argv[3:]):
     with open(sys.argv[2] + name + '.out', 'w') as f:
         f.write(parts[i] if i < len(parts) else '')

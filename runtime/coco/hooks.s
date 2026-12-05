@@ -1,8 +1,8 @@
-; plm09 hooks for the Tandy Color Computer 1/2/3 under Color BASIC.
+; plm01 hooks for the Tandy Color Computer 1/2/3 under Color BASIC.
 ;
 ; Build and run (the program must not load below $0E00: $0100-$0111 holds
 ; BASIC's RAM interrupt vectors):
-;     plmc09 -o prog.s prog.plm
+;     plmc01 -o prog.s prog.plm
 ;     as09 -o prog.o prog.s
 ;     ld09 -T3000 -Lruntime -Lruntime/coco -o prog.out -Cplm prog.o -lhooks -lplm
 ;     objcopy09 -O decb prog.out PROG.BIN
@@ -13,7 +13,7 @@
 ; Output goes through the ROM's CHROUT, so it follows DEVNUM (the screen
 ; unless redirected); input comes from the keyboard through POLCAT.
 ;
-; Hook ABI: see the plmc09 manual.  Arguments arrive as 16-bit words, the
+; Hook ABI: see the plmc01 manual.  Arguments arrive as 16-bit words, the
 ; last one also in D; BYTE results in B, ADDRESS results in D; any register
 ; but S may be changed.
 

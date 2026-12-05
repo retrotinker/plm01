@@ -1,12 +1,12 @@
-# plm09: a minimal PL/M to 6809 compiler
+# plm01: a minimal PL/M to 6809 compiler
 
 This is the design document as built. It started as the approved project
 plan; sections now describe what was implemented, and
 [Milestones](#milestones) records where the implementation differs from
-the plan. The user manual is `plmc09.md` (PDF alongside); the simulator's is in the sim6809 project.
+the plan. The user manual is `plmc01.md` (PDF alongside); the simulator's is in the sim6809 project.
 
 ## Context
-`plmc09` is a Linux compiler, written in C11, for a "tiny core" subset of PL/M-80. It produces 6809 assembly for bcc09's as09, linked by ld09 with plm09's runtime libraries (0.7.0 on; before, lwasm). Everything machine-specific lives in a hooks library chosen at link time (`-Lruntime/TARGET -lhooks`). Hooks are provided for the simulator, the Tandy Color Computer under Color BASIC, OS-9/NitrOS-9, FLEX 9, and an MC6850 ACIA board (template). With `--os9` the compiler emits position-independent, reentrant OS-9 program modules.
+`plmc01` is a Linux compiler, written in C11, for a "tiny core" subset of PL/M-80. It produces 6809 assembly for bcc09's as09, linked by ld09 with plm01's runtime libraries (0.7.0 on; before, lwasm). Everything machine-specific lives in a hooks library chosen at link time (`-Lruntime/TARGET -lhooks`). Hooks are provided for the simulator, the Tandy Color Computer under Color BASIC, OS-9/NitrOS-9, FLEX 9, and an MC6850 ACIA board (template). With `--os9` the compiler emits position-independent, reentrant OS-9 program modules.
 
 Testing is automated with `sim6809`, a headless 6809 simulator kept in the same repo. The CoCo hooks are also tested automatically on an emulated CoCo 2 under XRoar (the `xroar` suite).
 
@@ -25,16 +25,16 @@ Until 0.7.0 the output was lwasm source; probes of lwasm 4.24 settled its design
   - `lwasm -f obj` rejects `SETDP` (so crt0 skips it under `RT_OBJ`);
   - `PRAGMA undefextern` turns undefined names into imports;
   - `PRAGMA export` exports exactly the symbols defined while it is on;
-  - `lwlink -f srec -e SYM` writes S1 records and an S9 entry record, with the code at `$0400` under its built-in script. `--section-base` has no effect on srec output, but a script (`runtime/plm09.link`) places the sections; a script must define `basesympat`/`lensympat` itself if `s_SECT`/`l_SECT` are wanted.
+  - `lwlink -f srec -e SYM` writes S1 records and an S9 entry record, with the code at `$0400` under its built-in script. `--section-base` has no effect on srec output, but a script (`runtime/plm01.link`) places the sections; a script must define `basesympat`/`lensympat` itself if `s_SECT`/`l_SECT` are wanted.
 - **Listings need `--list=FILE`.** A separate `-l FILE` fails.
 - **`,PCR` forward references** always get a 16-bit offset.
 
 ## Repository
-The repository is `/home/linville/claude/plm09/`, a git repo with one commit per milestone. All paths below are relative to it.
+The repository is `/home/linville/claude/plm01/`, a git repo with one commit per milestone. All paths below are relative to it.
 
 ## Layout
 ```
-Makefile  README.md  CLAUDE.md  TODO (plans)  LICENSE (MIT)  plm09.spec (Fedora RPM)  plm09.rpmlintrc  .gitignore
+Makefile  README.md  CLAUDE.md  TODO (plans)  LICENSE (MIT)  plm01.spec (Fedora RPM)  plm01.rpmlintrc  .gitignore
 src/      main.c util.[ch] lexer.[ch] ast.[ch] parser.[ch] symtab.[ch] sema.[ch] codegen.[ch]
 runtime/  crt0.s (-> crtplm.o)  mul16.s div16.s copy.s time.s parity.s (-> libplm.a)
           sim/ coco/ flex/ simon6809/ kswichit/ searle6809/  hooks.s (-> libhooks.a, chosen with -L)
@@ -54,19 +54,19 @@ tests/    run_tests.sh
           gen/exprgen.c (random expressions + C reference evaluator)
 tools/    coco_screen.py (decodes the CoCo text screen from an XRoar snapshot)
           rpmdocs.py (the RPM's documentation patch: runtime paths to the installed ones)
-contrib/  Makefile hello.plm sum.plm (example programs built with an installed plm09: TARGET=sim or os9; %doc in the RPM)
+contrib/  Makefile hello.plm sum.plm (example programs built with an installed plm01: TARGET=sim or os9; %doc in the RPM)
           obj/ main.plm util.plm Makefile (two modules, linked by ld09)
-docs/     DESIGN.md  plmc09.md/.pdf  tex/footnotehyper.sty
-          man/plmc09.1 (man page)
+docs/     DESIGN.md  plmc01.md/.pdf  tex/footnotehyper.sty
+          man/plmc01.1 (man page)
 ```
 
 **Makefile targets**
 
 | Target | Effect |
 |---|---|
-| `all` | builds the runtime libraries (`make runtime`: as09 and ar09, `AS09`/`AR09`) and `build/plmc09` with `-std=c11 -Wall -Wextra $(WERROR) $(CPPFLAGS) $(CFLAGS)` and `$(LDFLAGS)`; `CFLAGS` (default `-O2 -g`) and `LDFLAGS` can be replaced, as rpmbuild does, and `WERROR` (default `-Werror`) is emptied by the spec; `VERSION` (0.7.0) becomes `PLM09_VERSION`, printed by `--version` |
-| `install` | copies `plmc09` to `$(DESTDIR)$(BINDIR)` and its man page to `$(DESTDIR)$(MANDIR)/man1`, and `runtime/` to `$(DESTDIR)$(DATADIR)/plm09/runtime`; `BINDIR` defaults to `$(PREFIX)/bin`, `MANDIR` to `$(PREFIX)/share/man`, `DATADIR` to `$(PREFIX)/share`, `PREFIX` to `/usr/local` |
-| `rpm`, `srpm` | `git archive` of the tag `v$(VERSION)` (HEAD if there is none yet; the same files as GitHub's release archive, the spec's `Source0`) to `build/rpm/SOURCES/plm09-$(VERSION).tar.gz`, and `plm09-$(VERSION)-datadir.patch` (a copy of the tarball's README, plmc09.md and plmc09.1 converted by `tools/rpmdocs.py $(rpm --eval %{_datadir})`, diffed against the original), then (for `rpm`, after removing earlier builds' `RPMS` and `SRPMS`) `rpmbuild -ba`/`-bs plm09.spec` with `_topdir` `build/rpm`; the spec applies the patch, checks it names `%{_datadir}/plm09/runtime`, rebuilds the PDFs (`make -B docs`, hence its pandoc and TeX BuildRequires) for the noarch subpackage `plm09-doc`, and `%check` runs rt, man, lex, parse, err, run, obj and fuzz (with sim6809 from its BuildRequires) |
+| `all` | builds the runtime libraries (`make runtime`: as09 and ar09, `AS09`/`AR09`) and `build/plmc01` with `-std=c11 -Wall -Wextra $(WERROR) $(CPPFLAGS) $(CFLAGS)` and `$(LDFLAGS)`; `CFLAGS` (default `-O2 -g`) and `LDFLAGS` can be replaced, as rpmbuild does, and `WERROR` (default `-Werror`) is emptied by the spec; `VERSION` (0.7.0) becomes `PLM01_VERSION`, printed by `--version` |
+| `install` | copies `plmc01` to `$(DESTDIR)$(BINDIR)` and its man page to `$(DESTDIR)$(MANDIR)/man1`, and `runtime/` to `$(DESTDIR)$(DATADIR)/plm01/runtime`; `BINDIR` defaults to `$(PREFIX)/bin`, `MANDIR` to `$(PREFIX)/share/man`, `DATADIR` to `$(PREFIX)/share`, `PREFIX` to `/usr/local` |
+| `rpm`, `srpm` | `git archive` of the tag `v$(VERSION)` (HEAD if there is none yet; the same files as GitHub's release archive, the spec's `Source0`) to `build/rpm/SOURCES/plm01-$(VERSION).tar.gz`, and `plm01-$(VERSION)-datadir.patch` (a copy of the tarball's README, plmc01.md and plmc01.1 converted by `tools/rpmdocs.py $(rpm --eval %{_datadir})`, diffed against the original), then (for `rpm`, after removing earlier builds' `RPMS` and `SRPMS`) `rpmbuild -ba`/`-bs plm01.spec` with `_topdir` `build/rpm`; the spec applies the patch, checks it names `%{_datadir}/plm01/runtime`, rebuilds the PDFs (`make -B docs`, hence its pandoc and TeX BuildRequires) for the noarch subpackage `plm01-doc`, and `%check` runs rt, man, lex, parse, err, run, obj and fuzz (with sim6809 from its BuildRequires) |
 | `test` | runs the suites rt, man, lex, parse, err, run, coco, xroar, os9, nitros9, flex, dragonflex, simon6809, kswichit, searle6809, fuzz |
 | `rt-test`, `man-test`, `lex-test`, `parse-test`, `err-test`, `run-test`, `coco-test`, `xroar-test`, `nitros9-test` | one suite each |
 | `os9-test OS9N=25` | the os9 suite, with OS9N fuzz seeds |
@@ -80,7 +80,7 @@ docs/     DESIGN.md  plmc09.md/.pdf  tex/footnotehyper.sty
 
 **Test pipeline** (the `run` suite)
 ```
-plmc09 [PLMCARGS] t.plm -o t.s
+plmc01 [PLMCARGS] t.plm -o t.s
 as09 -o t.o -l t.lst t.s
 ld09 -T0100 [LDARGS] -Lruntime -Lruntime/sim -o t.aout -Cplm t.o -lhooks -lplm
 objcopy09 -O srec t.aout t.s19     # (with --vectors, -Sruntime/vectors.ld has ld09 write t.s19)
@@ -162,7 +162,7 @@ sim6809 t.s19 < t.in          # /dev/null if there is no .in file
   - the step is re-evaluated after each pass, and the loop exits when adding it wraps around
   - all three are converted to the index's type
   - the index must be a scalar variable
-- DO CASE: cases count from 0, and null statements are cases. The manual leaves an out-of-range selector undefined; plmc09 range-checks it and runs no case.
+- DO CASE: cases count from 0, and null statements are cases. The manual leaves an out-of-range selector undefined; plmc01 range-checks it and runs no case.
 - `CALL`, `RETURN [e]`, `HALT`, and the empty statement
 
 **Operator precedence**, highest first:
@@ -186,7 +186,7 @@ Operators group left to right.
 - Relationals give 0FFH or 0.
 - IF and WHILE test only bit 0 of the condition.
 - AND and OR are evaluated in full, without short-circuiting.
-- `PLUS`/`MINUS` follow the `+ -` typing and add/subtract the carry (borrow); `SCL`/`SCR` rotate through it, `DEC` uses it and the half carry, and `CARRY`/`ZERO`/`SIGN`/`PARITY` read the flags. The 8080 compiler uses the CPU flags, which the manual calls unpredictable; plmc09 defines them as those of the last `+ - PLUS MINUS SCL SCR DEC` executed and keeps them in memory, as far as the program needs them: the carry (and, for BYTE operations when DEC is used, the half carry) in `RT_CC`, by `ROL` (or `TFR CC,A`/`STA`); the result in `RT_RES`. PLUS, MINUS, SCL and SCR get the carry back with `LSR`; DEC puts carry and half carry into CC (leaving I and F) before `DAA`. Interrupt entry code saves and restores them.
+- `PLUS`/`MINUS` follow the `+ -` typing and add/subtract the carry (borrow); `SCL`/`SCR` rotate through it, `DEC` uses it and the half carry, and `CARRY`/`ZERO`/`SIGN`/`PARITY` read the flags. The 8080 compiler uses the CPU flags, which the manual calls unpredictable; plmc01 defines them as those of the last `+ - PLUS MINUS SCL SCR DEC` executed and keeps them in memory, as far as the program needs them: the carry (and, for BYTE operations when DEC is used, the half carry) in `RT_CC`, by `ROL` (or `TFR CC,A`/`STA`); the result in `RT_RES`. PLUS, MINUS, SCL and SCR get the carry back with `LSR`; DEC puts carry and half carry into CC (leaving I and F) before `DAA`. Interrupt entry code saves and restores them.
 - **No I/O ports:** PL/M-80's `INPUT(n)`/`OUTPUT(n)` (the 8080's `IN`/`OUT`) have no 6809 counterpart, so they are not provided: sema (`lookup()`) reports an undeclared `INPUT` or `OUTPUT` as not supported, pointing to a BYTE variable AT the device's address, and a program may declare the names for itself. (In 0.1.0 they were mapped to the bytes at `RT_PORTS + n`, an address from the hooks.)
 - **TIME** is `RT_TIME`, a loop of 8 × `RT_TIMEK` + 8 cycles per 100 µs, from the hooks' `RT_CYCLES100`. **MOVE** uses `RT_COPY`. **MEMORY** is ld09's `__end`, the end of the program's data (sema's predeclared name; `sema_uses_memory` makes codegen import it in `.DATA`), or in an OS-9 module the label `RT_MEMORY` (`--memory` bytes of its data area). **STACKPTR** is `TFR S,D` / `TFR D,S`.
 - Assigning ADDRESS to BYTE keeps the low byte. BYTE to ADDRESS zero-extends. Arguments and RETURN values are converted to the declared type.
@@ -219,7 +219,7 @@ Operators group left to right.
 - PUBLIC (except on labels)
 - `:=`
 
-The full list of messages is in `plmc09.md`.
+The full list of messages is in `plmc01.md`.
 
 **Diagnostics** take the form `file:line:col: error: ...`. Compilation stops at the first error (codegen reports a few too, about INITIAL AT, and then removes the partly written output file). The exit status is 0 on success, 1 on an error, and 2 on bad usage.
 
@@ -382,7 +382,7 @@ The file is an as09 object for an OS-9 module (since 0.7.0; before, lwasm `MOD`/
 4. `.DATA`: `RT_DATA COMM n`, one common block for all of it
 5. the `IMPORT`s, `END`
 
-It is linked by `ld09 -i -Lruntime -Lruntime/os9 -Cplmos9 prog.o -lhooks -lplm` (data at 0, so offsets from U) and made a module by `objcopy09 -O os9 -n NAME -v 1 -d 256`, which writes the header (type $11, re-entrant, revision 1), the code, the name and the CRC, and asks for a data area of the data, the common blocks and `-d` bytes of stack (plm09 uses 256, as `--stack`'s default was; objcopy09's is 1024).
+It is linked by `ld09 -i -Lruntime -Lruntime/os9 -Cplmos9 prog.o -lhooks -lplm` (data at 0, so offsets from U) and made a module by `objcopy09 -O os9 -n NAME -v 1 -d 256`, which writes the header (type $11, re-entrant, revision 1), the code, the name and the CRC, and asks for a data area of the data, the common blocks and `-d` bytes of stack (plm01 uses 256, as `--stack`'s default was; objcopy09's is 1024).
 
 **Why a common block.** objcopy09 puts the a.out's initialized data in the module, for the start-up code to copy, and `RMB` in `.DATA` or `.BSS` counts as initialized data (zeros), so every variable would take its size in the module too. Only a common block (`COMM`) is real uninitialized space. Common blocks can't be laid out in a given order, and an `EQU` can't name one, so the program has a single block and its own offsets in it; that requires the block to start the data area, which `crtplmos9.o` checks (`LDD #RT_DATA`, exit status 255 if not 0). So the OS-9 hooks keep their buffers on the stack.
 
@@ -407,7 +407,7 @@ It is linked by `ld09 -i -Lruntime -Lruntime/os9 -Cplmos9 prog.o -lhooks -lplm` 
 
 ## Runtime libraries (as09/ld09)
 
-plm09 moved from lwtools to bcc09's tools (https://github.com/retrotinker/bcc09): `as09`, `ar09`, `ld09` and `objcopy09`. Done: codegen changes that don't depend on the assembler (AT aliases after their targets, INITIAL AT an alias written in place); the runtime and hooks as ld09 libraries; the as09 emitter for every target but OS-9 (it removed `--org` and `--obj`, every target switching at once since the output doesn't depend on the target); OS-9 modules (`--name` and `--stack` removed; see [OS-9 modules](#os-9-modules)); and the test fixtures, whose stand-in ROMs place parts at fixed addresses with small ld09 scripts (`OUTPUT_FORMAT(srec)`) instead of `ORG`. All of it in 0.7.0: lwtools and srec2flex are no longer used.
+plm01 moved from lwtools to bcc09's tools (https://github.com/retrotinker/bcc09): `as09`, `ar09`, `ld09` and `objcopy09`. Done: codegen changes that don't depend on the assembler (AT aliases after their targets, INITIAL AT an alias written in place); the runtime and hooks as ld09 libraries; the as09 emitter for every target but OS-9 (it removed `--org` and `--obj`, every target switching at once since the output doesn't depend on the target); OS-9 modules (`--name` and `--stack` removed; see [OS-9 modules](#os-9-modules)); and the test fixtures, whose stand-in ROMs place parts at fixed addresses with small ld09 scripts (`OUTPUT_FORMAT(srec)`) instead of `ORG`. All of it in 0.7.0: lwtools and srec2flex are no longer used.
 
 **The libraries** are built in place by `make` (`make runtime`), so `-L runtime -L runtime/TARGET` finds them in the source tree as in the installed one:
 - `crtplm.o` from `crt0.s`: the start-up code, linked first by `ld09 -Cplm`. It is the only `ENTRY` (`RT_START`); `RT_ENTRYS` is in the BSS.
@@ -422,10 +422,10 @@ plm09 moved from lwtools to bcc09's tools (https://github.com/retrotinker/bcc09)
 - In an object file `ORG` needs an absolute address and only moves the location counter within the segment. So INITIAL AT a number is copied in at start-up from a template (as `--os9` does), and `--vectors` puts the table in segment 15, which `runtime/vectors.ld` places at $FFF0.
 - An `EQU` can't name an imported symbol ("non-imported expression required"): MEMORY is `__end` itself, not an `EQU` of it.
 - `IMPORT` may come after the uses, so codegen collects the names while it writes and lists them at the end; the output needs no `as09 -u`.
-- `.DATA` and `.BSS` are both segment 3; an a.out file holds only code and data, so objcopy09 writes `.BSS` variables as zeros (so plmc09 uses `.DATA` alone), and fills any gap up to a far section (hence `vectors.ld`'s `OUTPUT_FORMAT(srec)`, which writes each section at its address).
+- `.DATA` and `.BSS` are both segment 3; an a.out file holds only code and data, so objcopy09 writes `.BSS` variables as zeros (so plmc01 uses `.DATA` alone), and fills any gap up to a far section (hence `vectors.ld`'s `OUTPUT_FORMAT(srec)`, which writes each section at its address).
 - Of two `-T`s, the last wins (the run suite's `LDARGS` rely on it).
 - A label can't be a register name (`X`, `D`, ...). `IMPORT` belongs in the segment the symbol is defined in, or ld09 warns. `-L` and `-T` take their argument attached (`-Lruntime`).
-- `SETDP 0` gives direct addressing for known page-0 addresses, as lwasm's does; plmc09's generated code is the same size as under lwasm.
+- `SETDP 0` gives direct addressing for known page-0 addresses, as lwasm's does; plmc01's generated code is the same size as under lwasm.
 - `objcopy09` writes S-records, CoCo `.BIN` (decb), FLEX `.CMD`, OS-9 modules (header, name and CRC; see bcc09's `libc/os9/crt0.s` for copying the data image) and cassette images: `srec2flex` and `lwlink -f decb` are no longer used for programs.
 
 ## Targets (runtime/*/hooks.s)
@@ -465,13 +465,13 @@ All five provide `PUTCH`, `PUTDEC`, `GETCH` and `EXIT`.
   - tests only check that it assembles and links
 
 ## Simulator
-The programs run in sim6809 (srec2flex, from the same project, is no longer used). Both were in `sim/` and `tools/` here until 0.5.0; since then they are the separate project https://github.com/retrotinker/sim6809 (moved with their history, manual, man pages and self-tests). The Makefile exports `SIM6809`, `AS09`, `LD09` and `OBJCOPY09` (default: from PATH) to `tests/run_tests.sh`, which stops with status 2 if sim6809 or a bcc09 tool is missing. plm09 relies on its MMIO block at $FF00 (the `runtime/sim` hooks and the `rt` tests), the exit statuses (124 instruction limit, 125 illegal opcode), `--os9`, `--flex` and the board devices (`--acia`, `--ft245`, `--swi`, `--rom`, `--reset`, `--stop-at-end`, Intel HEX).
+The programs run in sim6809 (srec2flex, from the same project, is no longer used). Both were in `sim/` and `tools/` here until 0.5.0; since then they are the separate project https://github.com/retrotinker/sim6809 (moved with their history, manual, man pages and self-tests). The Makefile exports `SIM6809`, `AS09`, `LD09` and `OBJCOPY09` (default: from PATH) to `tests/run_tests.sh`, which stops with status 2 if sim6809 or a bcc09 tool is missing. plm01 relies on its MMIO block at $FF00 (the `runtime/sim` hooks and the `rt` tests), the exit statuses (124 instruction limit, 125 illegal opcode), `--os9`, `--flex` and the board devices (`--acia`, `--ft245`, `--swi`, `--rom`, `--reset`, `--stop-at-end`, Intel HEX).
 
 ## Test suites
 | Suite | Contents |
 |---|---|
 | rt | the runtime libraries from assembly, assembled by as09 and linked by ld09 at $0100 (any ld09 warning fails the test): with `crtplm.o` and the sim hooks if the test exports `PLM_MAIN`, otherwise with the check harness `tests/rt/harness.s` (adapted from sim6809's lwasm harness, without its ALU tables). `muldiv` (RT_MUL16/RT_DIV16 edge cases, Y and U preserved), `misc` (RT_COPY, RT_PARITY, and RT_TIME's cycles from sim6809's counter: exactly 3 × 104 more for TIME(3) than TIME(0)) and `hooks` (crtplm.o and the sim hooks through the EXTERNAL ABI) |
-| man | `docs/man/plmc09.1` formats without warnings (`groff -man -ww -z`) and names every option its program's `--help` lists |
+| man | `docs/man/plmc01.1` formats without warnings (`groff -man -ww -z`) and names every option its program's `--help` lists |
 | lex, parse | `--tokens` / `--ast` golden files |
 | err | programs that must fail; the `.err` file holds the expected message, with position |
 | obj | programs of several modules: each compiled and assembled, all linked by ld09 with the sim hooks, run in sim6809 |
@@ -541,9 +541,9 @@ How the dragonflex suite works (each point was found the hard way):
 - arrays, with `LENGTH`/`LAST`; the run tests `arrays` and `bigdata`, and arrays in the fuzz generator
 - iterative DO and DO CASE; the run tests `loops` and `case`, and loops and cases in the fuzz generator
 - `$INCLUDE` and `-I` (0.3.0): the run test `incl` (ISIS drive prefix, upper-case name found in lower case, `$ic`, nested INCLUDE relative to the included file, INCLUDE in an inner block) and error tests (`include_*`, with fragments in `tests/err/include/`; `include_dir` uses `-I tests/err/include`, so the suite runs from the repository root), `control_ignored` (0.3.1: the warning) and `control_no_paren`, and the run test `controls` (ignored controls, also before an INCLUDE on the same line)
-- PUBLIC procedures and `--obj` (0.4.0): `runtime/plm09.link`, the `obj` suite (`calls`, `chain`), the run test `public`, the err tests `public_*`, `obj_*` and `external_variable`, and `contrib/obj`
-- `runtime/coco/plm09.link` (0.4.1; code at `$0E00`) and the coco test `obj`; the fake ROM's EXEC address is `PROG`
-- bcc09's as09 and ld09 (0.7.0): the runtime libraries (`crtplm.o`, `libplm.a`, `libhooks.a`) and the rt suite on them; the as09 emitter for every target but OS-9; `--org` and `--obj` removed (the err tests `opt_org`, `opt_obj`), so every output is an object and the `obj_*` err tests became `interrupt_nonmain` and `initial_at_nonmain` (MEMORY now works in any module); INITIAL AT a number copied in at start-up; `--vectors` through segment 15 and `runtime/vectors.ld` (`opt_vectors_nonmain`); the run tests' `LDARGS`; the `.link` scripts, `plm_crt0.asm` and the lwasm hooks (except OS-9's) removed; OS-9 modules on as09 too (`crtplmos9.o`, `os9/libhooks.a` with stack buffers, the variables in one common block at fixed offsets, `--name`/`--stack` removed in favour of objcopy09's `-n`/`-d`, 256-byte stacks kept as the default; err tests `opt_name`, `opt_stack`), the run test `datarest` (DATA padding, which as09 would have taken `ZMB` for a label), and the test fixtures as as09 sources with ld09 scripts, so lwtools and srec2flex are gone; plm09 requires bcc09 1.0.1 (0.7.0-3), whose as09 reports an unknown operation and whose objcopy09 writes an OS-9 edition byte (bcc09 issues #2 and #3, found here)
+- PUBLIC procedures and `--obj` (0.4.0): `runtime/plm01.link`, the `obj` suite (`calls`, `chain`), the run test `public`, the err tests `public_*`, `obj_*` and `external_variable`, and `contrib/obj`
+- `runtime/coco/plm01.link` (0.4.1; code at `$0E00`) and the coco test `obj`; the fake ROM's EXEC address is `PROG`
+- bcc09's as09 and ld09 (0.7.0): the runtime libraries (`crtplm.o`, `libplm.a`, `libhooks.a`) and the rt suite on them; the as09 emitter for every target but OS-9; `--org` and `--obj` removed (the err tests `opt_org`, `opt_obj`), so every output is an object and the `obj_*` err tests became `interrupt_nonmain` and `initial_at_nonmain` (MEMORY now works in any module); INITIAL AT a number copied in at start-up; `--vectors` through segment 15 and `runtime/vectors.ld` (`opt_vectors_nonmain`); the run tests' `LDARGS`; the `.link` scripts, `plm_crt0.asm` and the lwasm hooks (except OS-9's) removed; OS-9 modules on as09 too (`crtplmos9.o`, `os9/libhooks.a` with stack buffers, the variables in one common block at fixed offsets, `--name`/`--stack` removed in favour of objcopy09's `-n`/`-d`, 256-byte stacks kept as the default; err tests `opt_name`, `opt_stack`), the run test `datarest` (DATA padding, which as09 would have taken `ZMB` for a label), and the test fixtures as as09 sources with ld09 scripts, so lwtools and srec2flex are gone; plm01 requires bcc09 1.0.1 (0.7.0-3), whose as09 reports an unknown operation and whose objcopy09 writes an OS-9 edition byte (bcc09 issues #2 and #3, found here)
 - LITERALLY: the lexer's `T_STRING`, parser-level substitution with scopes and raw names, the run test `literally`, a parse golden showing the expansion, and error tests
 - BASED variables and the dot operator: the run test `based`, pointer statements in the fuzz generator, a parse golden and error tests
 - INITIAL and DATA, `(*)`, and strings of any length in value lists: the run tests `initial`, `initat` and `initatdata` (INITIAL AT an alias), INITIAL set-up in the fuzz generator, a parse golden and error tests
@@ -580,7 +580,7 @@ How the dragonflex suite works (each point was found the hard way):
 
 ## Documentation rule
 Every changed or added feature updates the matching files in `docs/`, in the same commit:
-- `plmc09.md` for the compiler, language, hooks or code generation
+- `plmc01.md` for the compiler, language, hooks or code generation
 - this file for architecture, layout, test suites or milestones
 - `README.md` when anything users see changes
 - `man/*.1` when a program's options change

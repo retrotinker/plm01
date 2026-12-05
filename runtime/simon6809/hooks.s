@@ -1,8 +1,8 @@
-; plm09 hooks for the Simon6809 board (Erturk Kocalar's 6809 SBC, 2007)
+; plm01 hooks for the Simon6809 board (Erturk Kocalar's 6809 SBC, 2007)
 ; with its BUGGY monitor ROM (Lennart Benschop's sbc09 monitor, ported).
 ;
 ; Build and run:
-;     plmc09 -o prog.s prog.plm
+;     plmc01 -o prog.s prog.plm
 ;     as09 -o prog.o prog.s
 ;     ld09 -T0400 -Lruntime -Lruntime/simon6809 -o prog.out -Cplm prog.o -lhooks -lplm
 ;     objcopy09 -O srec prog.out prog.s19
@@ -18,9 +18,9 @@
 ; The console goes through the monitor's I/O vectors in RAM, which it
 ; sets up at reset: getchar ($001B, B = the next character, waiting for
 ; one), putchar ($001E, prints B) and putcr ($0027, CR LF).  The monitor
-; runs with DP = 0, as plmc09's code does.
+; runs with DP = 0, as plmc01's code does.
 ;
-; Hook ABI: see the plmc09 manual.  Arguments arrive as 16-bit words, the last
+; Hook ABI: see the plmc01 manual.  Arguments arrive as 16-bit words, the last
 ; one also in D; BYTE results in B, ADDRESS results in D; any register but S
 ; may be changed.
 

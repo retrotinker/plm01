@@ -1,8 +1,8 @@
-; plm09 hooks for FLEX 9 (TSC's disk operating system for 6809 machines).
+; plm01 hooks for FLEX 9 (TSC's disk operating system for 6809 machines).
 ;
 ; Build and run (objcopy09 makes a FLEX binary, with the entry address as
 ; its transfer address):
-;     plmc09 -o prog.s prog.plm
+;     plmc01 -o prog.s prog.plm
 ;     as09 -o prog.o prog.s
 ;     ld09 -T0100 -Lruntime -Lruntime/flex -o prog.out -Cplm prog.o -lhooks -lplm
 ;     objcopy09 -O flex prog.out PROG.CMD
@@ -19,7 +19,7 @@
 ; WARMS when it ends, on HALT, or on EXIT; FLEX has no exit status (B is
 ; passed on, which sim6809 --flex uses as its exit status).
 ;
-; Hook ABI: see the plmc09 manual.  Arguments arrive as 16-bit words, the last
+; Hook ABI: see the plmc01 manual.  Arguments arrive as 16-bit words, the last
 ; one also in D; BYTE results in B, ADDRESS results in D; any register but S
 ; may be changed.  FLEX's routines keep Y and U.
 

@@ -1,4 +1,4 @@
-/* plmc09 syntax tree */
+/* plmc01 syntax tree */
 #ifndef AST_H
 #define AST_H
 

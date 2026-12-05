@@ -1,8 +1,8 @@
-; plm09 hooks for OS-9 / NitrOS-9 (Level 1 and Level 2) program modules,
+; plm01 hooks for OS-9 / NitrOS-9 (Level 1 and Level 2) program modules,
 ; for ld09: libhooks.a, linked with -Lruntime/os9 -lhooks.
 ;
 ; Build and run:
-;     plmc09 --os9 -o prog.s prog.plm
+;     plmc01 --os9 -o prog.s prog.plm
 ;     as09 -o prog.o prog.s
 ;     ld09 -i -Lruntime -Lruntime/os9 -o prog.out -Cplmos9 prog.o -lhooks -lplm
 ;     objcopy09 -O os9 -n prog -v 1 -d 256 prog.out prog
@@ -14,7 +14,7 @@
 ; These hooks keep their buffers on the stack: the start of the data area
 ; belongs to the program's variables (see crt0os9.s).
 ;
-; Hook ABI: see the plmc09 manual.  Arguments arrive as 16-bit words, the
+; Hook ABI: see the plmc01 manual.  Arguments arrive as 16-bit words, the
 ; last one also in D; BYTE results in B, ADDRESS results in D.  In OS-9
 ; mode a hook may change any register except S and U.
 ;

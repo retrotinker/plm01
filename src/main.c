@@ -1,4 +1,4 @@
-/* plmc09: PL/M (tiny core) to 6809 assembly compiler -- driver */
+/* plmc01: PL/M (tiny core) to 6809 assembly compiler -- driver */
 #include "ast.h"
 #include "codegen.h"
 #include "lexer.h"
@@ -15,7 +15,7 @@
 static void usage(FILE *f)
 {
     fprintf(f,
-            "usage: plmc09 [options] file.plm\n"
+            "usage: plmc01 [options] file.plm\n"
             "  -o FILE       output assembly file, for as09 (default: stdout)\n"
             "  -I DIR        look for $INCLUDE files in DIR too\n"
             "  --vectors     also emit the vector table at $FFF0 (link with vectors.ld)\n"
@@ -68,7 +68,7 @@ int main(int argc, char **argv)
             usage(stdout);
             return 0;
         } else if (!strcmp(a, "--version")) {
-            printf("%s (plm09) %s\n", "plmc09", PLM09_VERSION);
+            printf("%s (plm01) %s\n", "plmc01", PLM01_VERSION);
             return 0;
         } else if (!strcmp(a, "--tokens")) {
             tokens = 1;
@@ -84,7 +84,7 @@ int main(int argc, char **argv)
             fatal("--name is gone (0.7.0): objcopy09 names the module (objcopy09 -O os9 -n NAME)");
         } else if (!strcmp(a, "--stack")) {
             fatal("--stack is gone (0.7.0): objcopy09 sets the stack size (objcopy09 -O os9 "
-                  "-d N; plm09 uses -d 256)");
+                  "-d N; plm01 uses -d 256)");
         } else if (!strcmp(a, "--memory") && i + 1 < argc) {
             if (!parse_addr(argv[++i], &memory))
                 fatal("bad --memory size '%s' (0 to 65535 bytes)", argv[i]);

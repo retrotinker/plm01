@@ -1,13 +1,13 @@
-# Two PL/M modules compiled with plmc09, assembled by as09 and linked by
-# ld09 with the runtime and the sim hooks, using an installed plm09.  The
+# Two PL/M modules compiled with plmc01, assembled by as09 and linked by
+# ld09 with the runtime and the sim hooks, using an installed plm01.  The
 # main module (main.plm) is the one with statements.
 .PHONY: all demo clean
 
 all: demo
 
-PLM09_SHARE ?= /usr/share/plm09
-RUNTIME = $(PLM09_SHARE)/runtime
-PLMC ?= plmc09
+PLM01_SHARE ?= /usr/share/plm01
+RUNTIME = $(PLM01_SHARE)/runtime
+PLMC ?= plmc01
 SIM6809 ?= sim6809
 AS09 ?= as09
 LD09 ?= ld09

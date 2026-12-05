@@ -1,4 +1,4 @@
-; plm09 hooks for Grant Searle's 6809 single-board computer
+; plm01 hooks for Grant Searle's 6809 single-board computer
 ; (searle.wales/6809/Simple6809.html) and boards built from it, such as
 ; Jeff Tranter's PCB, with either ROM:
 ;   - Jeff Tranter's "combined" ROM (ASSIST09 monitor + BASIC): load with
@@ -8,7 +8,7 @@
 ;     into RAM some other way)
 ;
 ; Build:
-;     plmc09 -o prog.s prog.plm
+;     plmc01 -o prog.s prog.plm
 ;     as09 -o prog.o prog.s
 ;     ld09 -T1000 -Lruntime -Lruntime/searle6809 -o prog.out -Cplm prog.o -lhooks -lplm
 ;     objcopy09 -O srec prog.out prog.s19
@@ -24,7 +24,7 @@
 ; ASSIST09 keep their RAM ($6FD0-$7051); under BASIC that is free memory
 ; between BASIC's variables and its stack and strings at the top of RAM.
 ;
-; Hook ABI: see the plmc09 manual.  Arguments arrive as 16-bit words, the last
+; Hook ABI: see the plmc01 manual.  Arguments arrive as 16-bit words, the last
 ; one also in D; BYTE results in B, ADDRESS results in D; any register but S
 ; may be changed.
 

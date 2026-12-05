@@ -1,8 +1,8 @@
-# plm09: a minimal PL/M compiler for the 6809
+# plm01: a minimal PL/M compiler for the 6809
 
-`plmc09` compiles a small subset of PL/M-80 into 6809 assembly source for
+`plmc01` compiles a small subset of PL/M-80 into 6809 assembly source for
 [bcc09](https://github.com/retrotinker/bcc09)'s assembler `as09`; its linker
-`ld09` links the program with plm09's runtime libraries, and `objcopy09`
+`ld09` links the program with plm01's runtime libraries, and `objcopy09`
 writes it as S-records, a CoCo `.BIN`, a FLEX `.CMD` or an OS-9 module. The
 output is not tied to any machine or address: all I/O goes through a small
 hooks library that you choose, or supply, when linking. The test
@@ -11,11 +11,11 @@ suite runs the compiled programs in
 that was part of this repository until version 0.5.0.
 
 <!-- installed-paths
-Full manual: `/usr/share/doc/plm09-doc/plmc09.pdf`, in the plm09-doc package.
+Full manual: `/usr/share/doc/plm01-doc/plmc01.pdf`, in the plm01-doc package.
 -->
 <!-- source-paths -->
-Full manual: [docs/plmc09.pdf](docs/plmc09.pdf) (Markdown source next to it).
-The Fedora RPM puts it in the noarch subpackage plm09-doc.
+Full manual: [docs/plmc01.pdf](docs/plmc01.pdf) (Markdown source next to it).
+The Fedora RPM puts it in the noarch subpackage plm01-doc.
 <!-- /source-paths -->
 
 ## Building
@@ -28,16 +28,16 @@ SIM6809=... LD09=...`), and its `xroar` suite uses XRoar with CoCo ROMs and
 toolshed's `decb` when they are installed. lwtools isn't needed since 0.7.0.
 
 ```
-make            # build/plmc09 and the runtime libraries
+make            # build/plmc01 and the runtime libraries
 make test       # all test suites
-make install    # copy plmc09 to BINDIR (default /usr/local/bin), its man page
+make install    # copy plmc01 to BINDIR (default /usr/local/bin), its man page
                 # to MANDIR/man1 (default /usr/local/share/man) and the runtime
 ```
 
 `make install BINDIR=~/bin` installs elsewhere; `PREFIX` (BINDIR is
 `$(PREFIX)/bin`, MANDIR `$(PREFIX)/share/man`, DATADIR `$(PREFIX)/share`) and
-`DESTDIR` (for staged installs) work as usual. `plmc09 --version` prints its
-version (0.7.0), and `man plmc09` gives a summary of its options. Before
+`DESTDIR` (for staged installs) work as usual. `plmc01 --version` prints its
+version (0.7.0), and `man plmc01` gives a summary of its options. Before
 0.6.0 the compiler was called `plmc`.
 
 <!-- installed-paths
@@ -45,13 +45,13 @@ The runtime and hooks files are installed in `@RUNTIME@`, and the commands
 in this document use that directory.
 -->
 <!-- source-paths -->
-The runtime and hooks files are installed in `DATADIR/plm09/runtime`, so an
-installed plmc09's output is linked with
-`-L/usr/local/share/plm09/runtime -L/usr/local/share/plm09/runtime/sim` in
+The runtime and hooks files are installed in `DATADIR/plm01/runtime`, so an
+installed plmc01's output is linked with
+`-L/usr/local/share/plm01/runtime -L/usr/local/share/plm01/runtime/sim` in
 place of `-Lruntime -Lruntime/sim`.
 <!-- /source-paths -->
 
-**Fedora RPM:** `make rpm` builds `plm09.spec` into `build/rpm` from the
+**Fedora RPM:** `make rpm` builds `plm01.spec` into `build/rpm` from the
 release tag `v$(VERSION)` (the same files as the GitHub release archive the
 spec's `Source0` names; HEAD while the version isn't tagged yet, and never
 uncommitted changes), running the test suites
@@ -59,24 +59,24 @@ that need only bcc09, sim6809, python3 and groff (so the bcc09 and
 sim6809 RPMs must be installed, or given to `mock` with `--addrepo`); `make rpm` first removes the RPMs of earlier builds; `make srpm` makes just the source
 RPM (for `mock`). The RPM build applies a patch, made by
 `tools/rpmdocs.py`, that changes the documentation's runtime paths to the
-installed directory, `%{_datadir}/plm09/runtime`, and rebuilds the PDFs. Then:
+installed directory, `%{_datadir}/plm01/runtime`, and rebuilds the PDFs. Then:
 
 ```
-sudo dnf install build/rpm/RPMS/x86_64/plm09-0.7.0-*.x86_64.rpm
+sudo dnf install build/rpm/RPMS/x86_64/plm01-0.7.0-*.x86_64.rpm
 ```
 
-It installs plmc09 in `/usr/bin`, its man page, and the runtime in
-`/usr/share/plm09/runtime`:
+It installs plmc01 in `/usr/bin`, its man page, and the runtime in
+`/usr/share/plm01/runtime`:
 
 ```
-plmc09 -o hello.s hello.plm
+plmc01 -o hello.s hello.plm
 as09 -o hello.o hello.s
-ld09 -T0100 -L/usr/share/plm09/runtime -L/usr/share/plm09/runtime/sim -o hello.out -Cplm hello.o -lhooks -lplm
+ld09 -T0100 -L/usr/share/plm01/runtime -L/usr/share/plm01/runtime/sim -o hello.out -Cplm hello.o -lhooks -lplm
 objcopy09 -O srec hello.out hello.s19
 sim6809 hello.s19
 ```
 
-plm09 is under the MIT license (see `LICENSE`).
+plm01 is under the MIT license (see `LICENSE`).
 
 ## Quick start
 
@@ -96,7 +96,7 @@ END HELLO;
 ```
 
 ```
-build/plmc09 -o hello.s hello.plm
+build/plmc01 -o hello.s hello.plm
 as09 -o hello.o hello.s
 ld09 -T0100 -Lruntime -Lruntime/sim -o hello.out -Cplm hello.o -lhooks -lplm
 objcopy09 -O srec hello.out hello.s19
@@ -107,19 +107,19 @@ sim6809 hello.s19
 (`-T`; ld09 takes its arguments attached) and links it with the start-up
 code (`-Cplm`: `crtplm.o`), the simulator's hooks (`-lhooks`, found through
 `-Lruntime/sim`) and the runtime routines it uses (`-lplm`). `objcopy09`
-writes S-records. `make run F=hello.plm` does all of it. `contrib/` has two example programs and a Makefile that builds and runs them with an installed plm09 (the RPM's `/usr/share/plm09`): `make -C contrib`, or `make -C contrib TARGET=os9`. The RPM installs them in `/usr/share/doc/plm09/contrib`; copy that directory somewhere writable to build them.
+writes S-records. `make run F=hello.plm` does all of it. `contrib/` has two example programs and a Makefile that builds and runs them with an installed plm01 (the RPM's `/usr/share/plm01`): `make -C contrib`, or `make -C contrib TARGET=os9`. The RPM installs them in `/usr/share/doc/plm01/contrib`; copy that directory somewhere writable to build them.
 
 For other machines, replace `-Lruntime/sim` with another target's directory
 (see [Hooks](#hooks)), or link your own hooks object in place of `-lhooks`,
 and pick objcopy09's output format: `-O decb` (a CoCo `.BIN`), `-O flex` (a
 FLEX `.CMD`), `-O binary`, and others.
 
-Before 0.7.0 plmc09 wrote lwasm source, with the options `--org` (now
+Before 0.7.0 plmc01 wrote lwasm source, with the options `--org` (now
 ld09's `-T`), `--obj` (now every output is an object), and for OS-9
 modules `--name` and `--stack` (now objcopy09's `-n` and `-d`); it rejects
 them with a message saying so.
 
-### plmc09 options
+### plmc01 options
 
 | Option | Meaning |
 |---|---|
@@ -186,7 +186,7 @@ The source is case-insensitive. `$` is ignored inside names and numbers
   - `LENGTH(BUF)` and `LAST(BUF)` give the number of elements and the highest subscript (BYTE if 255 or less, as in PL/M-80), and `SIZE(X)` the number of bytes.
 - **Built-ins:** all of PL/M-80's except `INPUT` and `OUTPUT`, as built-ins only where the name isn't declared:
   - `HIGH(W)`, `LOW(W)` and `DOUBLE(B)` convert between BYTE and ADDRESS; `SHL(P, N)`/`SHR(P, N)` shift a BYTE or ADDRESS, and `ROL(P, N)`/`ROR(P, N)` rotate a BYTE. They compile to inline code, so they work on every target.
-  - `CARRY`, `ZERO`, `SIGN` and `PARITY` read the flags of the last `+ - PLUS MINUS SCL SCR DEC` executed; `SCL`/`SCR` rotate through the carry, and `DEC(A + B)` adjusts a BCD addition. Unlike on the 8080, these flags are exact: plmc09 keeps them in memory.
+  - `CARRY`, `ZERO`, `SIGN` and `PARITY` read the flags of the last `+ - PLUS MINUS SCL SCR DEC` executed; `SCL`/`SCR` rotate through the carry, and `DEC(A + B)` adjusts a BCD addition. Unlike on the 8080, these flags are exact: plmc01 keeps them in memory.
   - `CALL MOVE(count, from, to)` copies bytes; `CALL TIME(n)` waits n × 100 µs, timed by the hooks' `RT_CYCLES100`.
   - `MEMORY` is the memory after the program (`--memory N` bytes under OS-9), and `STACKPTR` is the S register.
   - Arrays can't be parameters.
@@ -289,7 +289,7 @@ hooks file.
 
 ## Programs of several modules
 
-Every module plmc09 compiles is an object for ld09, so a program can be
+Every module plmc01 compiles is an object for ld09, so a program can be
 split into modules, each compiled and assembled on its own and all linked
 together. The **main module** is the one with statements: the start-up code
 calls its `PLM_MAIN`. The others hold declarations and procedures. Modules
@@ -309,8 +309,8 @@ END MAIN;                                           RETURN A;
 ```
 
 ```
-plmc09 -o main.s main.plm
-plmc09 -o util.s util.plm
+plmc01 -o main.s main.plm
+plmc01 -o util.s util.plm
 as09 -o main.o main.s
 as09 -o util.o util.s
 ld09 -T0100 -Lruntime -Lruntime/sim -o demo.out -Cplm main.o util.o -lhooks -lplm
@@ -329,7 +329,7 @@ The `runtime/coco/` hooks call the Color BASIC ROM, so programs run under
 Color BASIC, Extended BASIC or Disk BASIC on a CoCo 1, 2 or 3:
 
 ```
-build/plmc09 -o hello.s hello.plm
+build/plmc01 -o hello.s hello.plm
 as09 -o hello.o hello.s
 ld09 -T3000 -Lruntime -Lruntime/coco -o hello.out -Cplm hello.o -lhooks -lplm
 objcopy09 -O decb hello.out HELLO.BIN
@@ -356,7 +356,7 @@ LOADM"HELLO":EXEC
 ## OS-9
 
 ```
-build/plmc09 --os9 -o sum.s sum.plm
+build/plmc01 --os9 -o sum.s sum.plm
 as09 -o sum.o sum.s
 ld09 -i -Lruntime -Lruntime/os9 -o sum.out -Cplmos9 sum.o -lhooks -lplm
 objcopy09 -O os9 -n sum -v 1 -d 256 sum.out sum
@@ -385,7 +385,7 @@ objcopy09 -O os9 -n sum -v 1 -d 256 sum.out sum
 ## FLEX
 
 ```
-build/plmc09 -o sum.s sum.plm
+build/plmc01 -o sum.s sum.plm
 as09 -o sum.o sum.s
 ld09 -T0100 -Lruntime -Lruntime/flex -o sum.out -Cplm sum.o -lhooks -lplm
 objcopy09 -O flex sum.out SUM.CMD
@@ -400,7 +400,7 @@ objcopy09 -O flex sum.out SUM.CMD
 ## Simon6809
 
 ```
-build/plmc09 -o sum.s sum.plm
+build/plmc01 -o sum.s sum.plm
 as09 -o sum.o sum.s
 ld09 -T0400 -Lruntime -Lruntime/simon6809 -o sum.out -Cplm sum.o -lhooks -lplm
 objcopy09 -O srec sum.out sum.s19
@@ -413,7 +413,7 @@ objcopy09 -O srec sum.out sum.s19
 ## 6809 Microprocessor Kit
 
 ```
-build/plmc09 -o sum.s sum.plm
+build/plmc01 -o sum.s sum.plm
 as09 -o sum.o sum.s
 ld09 -T0200 -Lruntime -Lruntime/kswichit -o sum.out -Cplm sum.o -lhooks -lplm
 objcopy09 -O srec sum.out sum.s19
@@ -426,7 +426,7 @@ objcopy09 -O srec sum.out sum.s19
 ## Grant Searle's 6809 SBC
 
 ```
-build/plmc09 -o sum.s sum.plm
+build/plmc01 -o sum.s sum.plm
 as09 -o sum.o sum.s
 ld09 -T1000 -Lruntime -Lruntime/searle6809 -o sum.out -Cplm sum.o -lhooks -lplm
 objcopy09 -O srec sum.out sum.s19
@@ -439,7 +439,7 @@ objcopy09 -O srec sum.out sum.s19
 ## Generated code
 
 - **Memory layout:** ld09 puts the code at `-T`'s address, starting with `RT_START` (`crtplm.o`), which sets up the stack and DP=0, then calls the main program (`PLM_MAIN`). The modules' code, the runtime and the hooks follow, then each module's variables, in declaration order (objcopy09 writes those without initial values as zeros). `MEMORY` starts after them (ld09's `__end`).
-- **Sections:** plmc09 puts code, DATA and constant lists in `.TEXT` and the variables in `.DATA` (one section, so that an `AT` alias may span several), and IMPORTs what other modules define (the runtime, the hooks, EXTERNAL procedures).
+- **Sections:** plmc01 puts code, DATA and constant lists in `.TEXT` and the variables in `.DATA` (one section, so that an `AT` alias may span several), and IMPORTs what other modules define (the runtime, the hooks, EXTERNAL procedures).
 - **Registers:** BYTE values are computed in B and ADDRESS values in D.
 - **Multiply and divide:** BYTE×BYTE uses the `MUL` instruction directly. Other multiplications and all divisions call `RT_MUL16` and `RT_DIV16` in the runtime library.
 - **Source comments:** each statement is preceded by its source line as a comment.
@@ -491,7 +491,7 @@ It implements the full MC6809 instruction set, IRQ/FIRQ/NMI (level-triggered IRQ
 | Suite | What it checks |
 |---|---|
 | `rt` | the runtime library's routines and the sim hooks, called from assembly (as09, linked by ld09) with hand-checked expected values |
-| `man` | the plmc09 man page formats without groff warnings and names every `--help` option |
+| `man` | the plmc01 man page formats without groff warnings and names every `--help` option |
 | `lex`, `parse` | `--tokens` and `--ast` output against golden files |
 | `err` | each program must fail to compile with the expected message |
 | `run` | compile, assemble, run, and compare output and exit status |

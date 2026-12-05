@@ -20,7 +20,7 @@ jobs:
         run: dnf install -y make ${{ matrix.cc }} python3 groff-base diffutils
       - uses: actions/checkout@v7
       # the tests run programs in sim6809: its
-      # current master, so a simulator change that breaks plm09 shows here
+      # current master, so a simulator change that breaks plm01 shows here
       - uses: actions/checkout@v7
         with:
           repository: retrotinker/sim6809

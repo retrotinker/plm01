@@ -1,4 +1,4 @@
-/* plmc09 semantic analysis */
+/* plmc01 semantic analysis */
 #ifndef SEMA_H
 #define SEMA_H
 
