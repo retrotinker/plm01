@@ -1,27 +1,65 @@
 Name:           plm01
-Version:        0.1.0
+Version:        0.2.0
 Release:        1%{?dist}
 Summary:        PL/M-80 compiler for the Motorola 6801 (in development)
 
 License:        MIT
 URL:            https://github.com/retrotinker/plm01
 Source0:        %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
+# made by make rpm with tools/rpmdocs.py: the documentation's runtime paths
+# (-Lruntime ...) changed to %%{_datadir}/plm01/runtime, where this package
+# installs the runtime, and the PDF manual's to plm01-doc's directory
+Patch0:         %{name}-%{version}-datadir.patch
 
 BuildRequires:  gcc
 BuildRequires:  make
-# for %%check
+# to rebuild the PDF manual from the patched Markdown: the TeX packages
+# xelatex reads for it (pandoc's template skips some, such as parskip,
+# when they aren't installed)
+BuildRequires:  pandoc-cli
+BuildRequires:  texlive-xetex
+BuildRequires:  texlive-latex
+BuildRequires:  texlive-amsfonts
+BuildRequires:  texlive-amsmath
+BuildRequires:  texlive-bookmark
+BuildRequires:  texlive-booktabs
+BuildRequires:  texlive-etoolbox
+BuildRequires:  texlive-fontspec
+BuildRequires:  texlive-geometry
+BuildRequires:  texlive-hyperref
+BuildRequires:  texlive-iftex
+BuildRequires:  texlive-lm
+BuildRequires:  texlive-lm-math
+BuildRequires:  texlive-microtype
+BuildRequires:  texlive-tools
+BuildRequires:  texlive-unicode-math
+BuildRequires:  texlive-url
+BuildRequires:  texlive-xcolor
+BuildRequires:  texlive-xurl
+# as01 and ar01, for the runtime libraries; ld01 and objcopy01 for %%check
+# (2.3.0: the long branches plmc01's code will use, and as01 -c 6301)
+BuildRequires:  mc6801-tools >= 2.3.0
+# for %%check: the rt suite runs the runtime in sim6801 --io
+BuildRequires:  sim6801 >= 1.0.0
 BuildRequires:  python3
 BuildRequires:  groff-base
 BuildRequires:  diffutils
+# programs are linked with the runtime by mc6801-tools' ld01 (and
+# assembled by its as01, converted by its objcopy01)
+Requires:       mc6801-tools >= 2.3.0
+# runs programs linked with the runtime/sim hooks
+Recommends:     sim6801
 Recommends:     %{name}-doc = %{version}-%{release}
 
 %description
 plm01 is a compiler for PL/M-80, plmc01, for the Motorola MC6801/6803 and
 Hitachi HD6301/6303, forked from plm09 (a PL/M-80 compiler for the 6809).
 It is in development: its front end (lexer, parser and semantic checks)
-is complete, but its code generator still writes plm09's 6809 assembly,
-and the 6801 code generator, runtime libraries and targets are to come.
-The PDF manual is in plm01-doc.
+is complete, and its runtime libraries (start-up code, multiply, divide,
+copy, TIME, PARITY) and hooks for the sim6801 simulator are 6801 code for
+mc6801-tools' ld01, but its code generator still writes plm09's 6809
+assembly; the 6801 code generator and more targets are to come.  The PDF
+manual is in plm01-doc.
 
 %package doc
 Summary:        The plmc01 manual, for the PL/M-80 compiler for the Motorola 6801
@@ -29,22 +67,26 @@ BuildArch:      noarch
 
 %description doc
 The plmc01 manual (PDF): building and installing plm01, the PL/M-80 it
-compiles and its semantics, the diagnostics, and the state of the 6801
-code generator, runtime and targets.
+compiles and its semantics, the diagnostics, the runtime and hooks for
+the 6801, and the state of the 6801 code generator and targets.
 
 %prep
 %autosetup -p1
+# the patch must name the directory %%install puts the runtime in
+grep -q -- '%{_datadir}/plm01/runtime/sim' docs/plmc01.md
 
 %build
 %set_build_flags
 %make_build WERROR=
+# the PDF manual, from the patched Markdown
+make -B docs
 
 %install
-%make_install PREFIX=%{_prefix} BINDIR=%{_bindir} MANDIR=%{_mandir} WERROR=
+%make_install PREFIX=%{_prefix} BINDIR=%{_bindir} MANDIR=%{_mandir} DATADIR=%{_datadir} WERROR=
 
 %check
-# the suites that run before the 6801 code generator and runtime exist
-# (man, lex, parse and err; the others wait for M2 and M3)
+# the suites that pass before the 6801 code generator exists: rt (in
+# sim6801), man, lex, parse and err (run, obj and fuzz wait for M3 and M4)
 make WERROR= test
 
 %files
@@ -52,12 +94,25 @@ make WERROR= test
 %doc README.md
 %{_bindir}/plmc01
 %{_mandir}/man1/plmc01.1*
+%{_datadir}/%{name}/
 
 %files doc
 %license LICENSE
 %doc docs/plmc01.pdf
 
 %changelog
+* Sat Dec 05 2026 John W. Linville <linville@tuxdriver.com> - 0.2.0-1
+- Milestone M2: the runtime rewritten for the 6801 (crtplm.o, libplm.a:
+  RT_MUL16, RT_DIV16, RT_COPY, RT_TIME, RT_PARITY) with hooks for sim6801
+  (runtime/sim) and a template for the 6801's on-chip serial interface
+  (runtime/example), built with mc6801-tools' as01 and ar01 and installed
+  in %%{_datadir}/plm01/runtime
+- %%check runs the rt suite in sim6801
+- BuildRequires mc6801-tools >= 2.3.0 and sim6801 >= 1.0.0, Requires
+  mc6801-tools >= 2.3.0, Recommends sim6801
+- The documentation's runtime paths are patched to the installed runtime,
+  and the PDF manual is rebuilt from the patched Markdown
+
 * Sat Dec 05 2026 John W. Linville <linville@tuxdriver.com> - 0.1.0-1
 - First package of plm01, forked from plm09 0.7.0-3 (commit c0b93fad8905)
   for the Motorola MC6801/6803 and Hitachi HD6301/6303: the compiler

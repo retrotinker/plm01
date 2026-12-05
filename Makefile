@@ -1,4 +1,4 @@
-VERSION := 0.1.0
+VERSION := 0.2.0
 
 # CFLAGS and LDFLAGS may be replaced (rpmbuild sets its own); the language
 # and warning flags are always used, and WERROR= turns off -Werror
@@ -113,15 +113,25 @@ $(TARBALL): .FORCE
 	@echo "plm01-$(VERSION).tar.gz from $(RPMTREE)"
 	git archive --format=tar.gz --prefix=plm01-$(VERSION)/ -o $@ $(RPMTREE)
 
-# (plm09's spec also applied a patch made by tools/rpmdocs.py, pointing the
-# documentation's runtime paths at the installed runtime; plm01 installs
-# no runtime until M2, which brings the patch back.)
+# the patch plm01.spec applies: the documentation's runtime paths changed to
+# the directory the spec installs it in (make install DATADIR=%{_datadir})
+RPM_DATADIR := $(shell rpm --eval '%{_datadir}' 2>/dev/null)
+RPMDOCS := README.md docs/plmc01.md
+DOCPATCH := $(RPMTOP)/SOURCES/plm01-$(VERSION)-datadir.patch
 
-rpm: $(TARBALL)
+$(DOCPATCH): $(TARBALL)
+	rm -rf $(RPMTOP)/docpatch && mkdir -p $(RPMTOP)/docpatch/a $(RPMTOP)/docpatch/b
+	tar -xzf $(TARBALL) -C $(RPMTOP)/docpatch/a --strip-components=1
+	tar -xzf $(TARBALL) -C $(RPMTOP)/docpatch/b --strip-components=1
+	cd $(RPMTOP)/docpatch/b && python3 -I tools/rpmdocs.py $(RPM_DATADIR) $(RPMDOCS)
+	cd $(RPMTOP)/docpatch && { diff -ruN a b > $@; [ $$? -eq 1 ]; }
+	rm -rf $(RPMTOP)/docpatch
+
+rpm: $(TARBALL) $(DOCPATCH)
 	rm -rf $(RPMTOP)/RPMS $(RPMTOP)/SRPMS
 	rpmbuild -ba --define "_topdir $(RPMTOP)" plm01.spec
 
-srpm: $(TARBALL)
+srpm: $(TARBALL) $(DOCPATCH)
 	rpmbuild -bs --define "_topdir $(RPMTOP)" plm01.spec
 
 .FORCE:

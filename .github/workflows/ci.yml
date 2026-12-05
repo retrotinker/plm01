@@ -19,9 +19,27 @@ jobs:
       - name: Install the build and test tools
         run: dnf install -y make ${{ matrix.cc }} python3 groff-base diffutils
       - uses: actions/checkout@v7
-      # M1: make test runs the suites that need only plmc01, python3 and
-      # groff (man, lex, parse, err).  M2 adds sim6801 and mc6801-tools
-      # here, for the suites that assemble, link and run programs.
+      # the runtime libraries are built, and the tests' programs assembled
+      # and linked, with mc6801-tools' as01, ar01, ld01 and objcopy01: its
+      # current master, so a change there that breaks plm01 shows here
+      - uses: actions/checkout@v7
+        with:
+          repository: retrotinker/mc6801-tools
+          path: mc6801-tools
+      - name: Build mc6801-tools' assembler, librarian and linker
+        run: |
+          for d in as ar ld; do make -C mc6801-tools/$d CC=${{ matrix.cc }} || exit 1; done
+          for d in as ar ld; do echo "$GITHUB_WORKSPACE/mc6801-tools/$d" >> "$GITHUB_PATH"; done
+      # the tests run programs in sim6801: its current master too
+      - uses: actions/checkout@v7
+        with:
+          repository: retrotinker/sim6801
+          path: sim6801
+      - name: Build sim6801
+        run: |
+          make -C sim6801 CC=${{ matrix.cc }}
+          echo "$GITHUB_WORKSPACE/sim6801/build" >> "$GITHUB_PATH"
+      # rt, man, lex, parse and err (run, obj and fuzz wait for M3 and M4)
       - name: Build and run the tests
         run: make CC=${{ matrix.cc }} test
       - name: Keep the test outputs if they differ
