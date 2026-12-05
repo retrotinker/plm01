@@ -1,24 +1,34 @@
 ; RT_MUL16: D = low 16 bits of X * D (unsigned).
 ;   Lh:Ll * Rh:Rl = Ll*Rl + ((Ll*Rh + Lh*Rl) << 8)  (mod 2^16)
-; Like every runtime routine, it preserves U and Y, and changes at most
-; D, X and CC.
+; In: X = left operand, D = right operand.  Out: D = the product.
+; Preserves X (it comes back off the stack); changes A, B and CC.
+; Like every runtime routine it keeps its work on the stack (reached
+; through TSX: the 6801 has no n,S addressing), so an interrupt may
+; use it too.
 	.TEXT
 	EXPORT	RT_MUL16
-RT_MUL16	PSHS	D,X		; 0,S=Rh 1,S=Rl 2,S=Lh 3,S=Ll
-	LDA	3,S
-	LDB	1,S
+RT_MUL16	PSHX
+	PSHB
+	PSHA
+	TSX			; 0,X=Rh 1,X=Rl 2,X=Lh 3,X=Ll
+	LDAA	3,X
+	LDAB	1,X
 	MUL			; D = Ll*Rl
-	PSHS	D		; 0,S=Ph 1,S=Pl 2,S=Rh 3,S=Rl 4,S=Lh 5,S=Ll
-	LDA	5,S
-	LDB	2,S
+	PSHB
+	PSHA
+	TSX			; 0,X=Ph 1,X=Pl 2,X=Rh 3,X=Rl 4,X=Lh 5,X=Ll
+	LDAA	5,X
+	LDAB	2,X
 	MUL			; low byte of Ll*Rh goes into the high byte
-	ADDB	,S
-	STB	,S
-	LDA	4,S
-	LDB	3,S
+	ADDB	0,X
+	STAB	0,X
+	LDAA	4,X
+	LDAB	3,X
 	MUL			; low byte of Lh*Rl goes into the high byte
-	ADDB	,S
-	TFR	B,A
-	LDB	1,S
-	LEAS	6,S
+	ADDB	0,X
+	TBA
+	LDAB	1,X		; D = the product
+	PULX			; drop Ph:Pl
+	PULX			; and Rh:Rl
+	PULX			; X = Lh:Ll, the left operand again
 	RTS

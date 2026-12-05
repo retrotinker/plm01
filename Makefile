@@ -13,23 +13,58 @@ PLMC_OBJS := $(PLMC_SRCS:src/%.c=$(BUILD)/src/%.o)
 
 PLMC := $(BUILD)/plmc01
 
+# the tests run programs in sim6801 (https://github.com/retrotinker/sim6801)
+SIM6801   ?= sim6801
+# the runtime libraries are built, and programs assembled and linked, with
+# mc6801-tools 2.3.0 or later (https://github.com/retrotinker/mc6801-tools)
+AS01      ?= as01
+AR01      ?= ar01
+LD01      ?= ld01
+OBJCOPY01 ?= objcopy01
+export SIM6801 AS01 LD01 OBJCOPY01
+
 PREFIX ?= /usr/local
 BINDIR ?= $(PREFIX)/bin
 MANDIR ?= $(PREFIX)/share/man
+DATADIR ?= $(PREFIX)/share
 MANPAGES := docs/man/plmc01.1
 
-# M1 (the skeleton): plmc01's front end is plm09's and its code generator
-# still emits plm09's 6809 assembly, until M3 rewrites it for the 6801.
-# runtime/ is still plm09's 6809 runtime, rewritten in M2, which brings
-# back the rules that build it (crtplm.o, libplm.a and each target's
-# libhooks.a, with mc6801-tools' as01 and ar01), its installation in
-# DATADIR/plm01/runtime and the suites that need it.
+# M2: the runtime is the 6801's; plmc01's code generator still emits
+# plm09's 6809 assembly until M3 rewrites it.
+#
+# The runtime for ld01, built in place so that -Lruntime -Lruntime/TARGET
+# finds it in the source tree as in the installed one: crtplm.o (the
+# start-up code, ld01 -Cplm), libplm.a (one module per routine, so ld01
+# links only those a program uses) and each target's libhooks.a.
+RT_MODULES := mul16 div16 copy time parity
+RT_LIB_OBJS := $(RT_MODULES:%=runtime/%.o)
+HOOK_TARGETS :=
+HOOK_LIBS := $(HOOK_TARGETS:%=runtime/%/libhooks.a)
+RUNTIME_LIBS := runtime/crtplm.o runtime/libplm.a $(HOOK_LIBS)
 
 N ?= 200
 
-.PHONY: all install rpm srpm docs test man-test rt-test lex-test parse-test err-test run-test obj-test fuzz-test run clean
+.PHONY: all runtime install rpm srpm docs test man-test rt-test lex-test parse-test err-test run-test obj-test fuzz-test run clean
 
-all: $(PLMC)
+all: $(PLMC) runtime
+
+runtime: $(RUNTIME_LIBS)
+
+runtime/crtplm.o: runtime/crt0.s
+	$(AS01) -o $@ $<
+
+runtime/%.o: runtime/%.s
+	$(AS01) -o $@ $<
+
+runtime/libplm.a: $(RT_LIB_OBJS)
+	rm -f $@
+	$(AR01) rc $@ $^
+
+runtime/%/libhooks.a: runtime/%/hooks.o
+	rm -f $@
+	$(AR01) rc $@ $^
+
+.SECONDARY: $(HOOK_LIBS:libhooks.a=hooks.o)
 
 $(PLMC): $(PLMC_OBJS)
 	$(CC) $(ALL_CFLAGS) $(LDFLAGS) -o $@ $^
@@ -46,13 +81,23 @@ $(BUILD)/src:
 $(BUILD)/src/main.o: Makefile
 
 # install plmc01 in BINDIR (default $(PREFIX)/bin, PREFIX default
-# /usr/local) and its man page in MANDIR/man1 (default
-# $(PREFIX)/share/man); DESTDIR prefixes them both for staged installs.
-# (M2 adds the runtime, in DATADIR/plm01/runtime.)
+# /usr/local), its man page in MANDIR/man1 (default $(PREFIX)/share/man)
+# and the runtime in DATADIR/plm01/runtime (default $(PREFIX)/share): the
+# libraries with their sources; DESTDIR
+# prefixes them all for staged installs.  (runtime/vectors.ld is still
+# plm09's ld09 script, not installed until M4 redoes it for ld01.)
 install: all
 	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(MANDIR)/man1
 	install -m 755 $(PLMC) $(DESTDIR)$(BINDIR)
 	install -m 644 $(MANPAGES) $(DESTDIR)$(MANDIR)/man1
+	install -d $(DESTDIR)$(DATADIR)/plm01/runtime
+	install -m 644 runtime/*.s runtime/crtplm.o runtime/libplm.a \
+		$(DESTDIR)$(DATADIR)/plm01/runtime
+	for d in $(HOOK_TARGETS); do \
+		install -d $(DESTDIR)$(DATADIR)/plm01/runtime/$$d && \
+		install -m 644 $$(ls runtime/$$d/*.s runtime/$$d/*.a 2>/dev/null) \
+			$(DESTDIR)$(DATADIR)/plm01/runtime/$$d || exit 1; \
+	done
 
 # Fedora RPMs, in build/rpm.  The tarball is the release tag v$(VERSION),
 # the same files as the GitHub archive the spec's Source0 names, or HEAD
@@ -105,3 +150,4 @@ docs/%.pdf: docs/%.md docs/tex/footnotehyper.sty
 
 clean:
 	rm -rf $(BUILD)
+	rm -f runtime/*.o runtime/*.a runtime/*/*.o runtime/*/*.a
