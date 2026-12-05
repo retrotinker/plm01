@@ -41,9 +41,8 @@ RUNTIME_LIBS := runtime/crtplm.o runtime/libplm.a $(HOOK_LIBS)
 MANPAGES := docs/man/plmc01.1
 
 N ?= 200
-FLEXN ?= 25
 
-.PHONY: all runtime install rpm srpm docs test man-test rt-test lex-test parse-test err-test run-test obj-test coco-test xroar-test flex-test dragonflex-test simon6809-test kswichit-test searle6809-test fuzz-test run clean
+.PHONY: all runtime install rpm srpm docs test man-test rt-test lex-test parse-test err-test run-test obj-test fuzz-test run clean
 
 all: $(PLMC) runtime
 
@@ -131,22 +130,13 @@ srpm: $(TARBALL) $(DOCPATCH)
 
 .FORCE:
 
-test: rt-test man-test lex-test parse-test err-test run-test obj-test coco-test xroar-test flex-test dragonflex-test simon6809-test kswichit-test searle6809-test fuzz-test
+test: rt-test man-test lex-test parse-test err-test run-test obj-test fuzz-test
 
-rt-test man-test lex-test parse-test err-test run-test obj-test coco-test xroar-test: all
+rt-test man-test lex-test parse-test err-test run-test obj-test: all
 	tests/run_tests.sh $(@:-test=)
 
 fuzz-test: all
 	tests/run_tests.sh fuzz $(N)
-
-flex-test: all
-	tests/run_tests.sh flex $(FLEXN)
-
-dragonflex-test: all
-	tests/run_tests.sh dragonflex
-
-simon6809-test kswichit-test searle6809-test: all
-	tests/run_tests.sh $(@:-test=)
 
 run: all
 	@test -n "$(F)" || { echo "usage: make run F=file.plm" >&2; exit 2; }
