@@ -36,9 +36,11 @@ MANPAGES := docs/man/plmc01.1
 # finds it in the source tree as in the installed one: crtplm.o (the
 # start-up code, ld01 -Cplm), libplm.a (one module per routine, so ld01
 # links only those a program uses) and each target's libhooks.a.
+# (runtime/example/hooks.s is a template, assembled by the rt suite but
+# not made a library: it is linked as an object in place of -lhooks.)
 RT_MODULES := mul16 div16 copy time parity
 RT_LIB_OBJS := $(RT_MODULES:%=runtime/%.o)
-HOOK_TARGETS :=
+HOOK_TARGETS := sim
 HOOK_LIBS := $(HOOK_TARGETS:%=runtime/%/libhooks.a)
 RUNTIME_LIBS := runtime/crtplm.o runtime/libplm.a $(HOOK_LIBS)
 
@@ -83,7 +85,7 @@ $(BUILD)/src/main.o: Makefile
 # install plmc01 in BINDIR (default $(PREFIX)/bin, PREFIX default
 # /usr/local), its man page in MANDIR/man1 (default $(PREFIX)/share/man)
 # and the runtime in DATADIR/plm01/runtime (default $(PREFIX)/share): the
-# libraries with their sources; DESTDIR
+# libraries with their sources, and runtime/example's template; DESTDIR
 # prefixes them all for staged installs.  (runtime/vectors.ld is still
 # plm09's ld09 script, not installed until M4 redoes it for ld01.)
 install: all
@@ -93,7 +95,7 @@ install: all
 	install -d $(DESTDIR)$(DATADIR)/plm01/runtime
 	install -m 644 runtime/*.s runtime/crtplm.o runtime/libplm.a \
 		$(DESTDIR)$(DATADIR)/plm01/runtime
-	for d in $(HOOK_TARGETS); do \
+	for d in $(HOOK_TARGETS) example; do \
 		install -d $(DESTDIR)$(DATADIR)/plm01/runtime/$$d && \
 		install -m 644 $$(ls runtime/$$d/*.s runtime/$$d/*.a 2>/dev/null) \
 			$(DESTDIR)$(DATADIR)/plm01/runtime/$$d || exit 1; \
