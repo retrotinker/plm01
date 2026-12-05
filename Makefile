@@ -79,9 +79,9 @@ srpm: $(TARBALL)
 
 .FORCE:
 
-# M1: the suites that need only plmc01, python3 and groff.  rt (M2), run,
-# obj and fuzz (M3) wait for the 6801 runtime and code generator: until
-# then run_tests.sh reports them skipped.
+# M1: the suites that need only plmc01, python3 and groff.  rt (M2), run
+# and fuzz (M3) and obj (M4) wait for the 6801 runtime and code generator:
+# until then run_tests.sh reports them skipped.
 test: man-test lex-test parse-test err-test
 
 man-test lex-test parse-test err-test rt-test run-test obj-test: all

@@ -1,3 +1,6 @@
+# plm01 M1: this is still plm09's build, with bcc09's 6809 tools and
+# sim6809, and plm01 installs no runtime yet; M3 (and M4 for contrib/obj)
+# moves it to mc6801-tools and sim6801.
 .PHONY: all clean
 
 all: hello sum

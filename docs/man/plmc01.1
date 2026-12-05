@@ -1,6 +1,6 @@
-.TH PLMC01 1 2026-12-04 plm01 "plm01 Manual"
+.TH PLMC01 1 2026-12-05 plm01 "plm01 Manual"
 .SH NAME
-plmc01 \- PL/M-80 compiler for the Motorola 6809
+plmc01 \- PL/M-80 compiler for the Motorola 6801 and Hitachi 6301 (in development)
 .SH SYNOPSIS
 .B plmc01
 .RB [ \-o
@@ -10,33 +10,32 @@ plmc01 \- PL/M-80 compiler for the Motorola 6809
 .RB [ \-\-vectors ]
 .I file.plm
 .br
-.B plmc01 \-\-os9
-.RB [ \-o
-.IR file ]
-.RB [ \-\-memory
-.IR n ]
-.I file.plm
-.br
 .B plmc01
 .BR \-\-tokens | \-\-ast
+.RB [ \-I
+.IR dir ]
 .I file.plm
 .SH DESCRIPTION
 .B plmc01
-compiles a PL/M-80 program, or one module of a program, into 6809
-assembly language for bcc09's
-.BR as09 (1),
-which assembles it into an object file for the linker
-.BR ld09 (1);
-.BR objcopy09 (1)
-then writes the linked program as S-records, a CoCo .BIN file, a FLEX
-command or an OS-9 module.
-It implements PL/M-80 as described in Intel's
+compiles a PL/M-80 program, or one module of a program, for the
+Motorola MC6801/6803 and Hitachi HD6301/6303.
+plm01 is a fork of plm09, a PL/M-80 compiler for the 6809, and is in
+development.
+This page describes version 0.1.0, the end of milestone M1: the front end
+is complete, but the code generator is still plm09's, so the output is
+6809 assembly language for bcc09's as09.
+The 6801 code generator, its runtime library (to be assembled and linked
+with mc6801-tools' as01 and ld01) and its targets (the sim6801
+simulator, the MC-10 and Alice, the Psion Organiser II and the Epson
+HX-20) come in later milestones.
+.PP
+plmc01 implements PL/M-80 as described in Intel's
 .I PL/M-80 Programming Manual
 (9800268B): BYTE and ADDRESS variables, arrays, structures, BASED
 variables, INITIAL and DATA, LITERALLY, procedures (including REENTRANT,
 INTERRUPT and PUBLIC procedures), labels and GOTO, the built-in procedures and
-predeclared variables except INPUT and OUTPUT (the 6809 has no I/O
-ports), and the
+predeclared variables except INPUT and OUTPUT (the 6801 has no I/O
+instructions), and the
 .B $INCLUDE
 control: a line
 .BI $INCLUDE( file )
@@ -49,111 +48,11 @@ The file is looked for in the including file's directory, then in the
 .B \-I
 directories, as written and in lower case.
 .PP
-The output does not depend on the machine it will run on, nor on the
-address it is loaded at: ld09 places it
-.RB ( \-T ).
-ld09 links it with the start-up code
-.IR crtplm.o ,
-the runtime library
-.I libplm.a
-(only the routines the program uses) and a hooks library,
-.IR libhooks.a ,
-which holds everything machine-specific.
-They are in
-.\" installed-paths
-.\" .IR @RUNTIME@ .
-.\" source-paths
-the
-.I runtime
-directory of the plm01 source tree, installed in
-.IR DATADIR /plm01/runtime
-.RI ( /usr/local/share/plm01/runtime
-by default).
-.\" /source-paths
-To assemble and link the output:
-.PP
-.RS
-.EX
-as09 \-o prog.o prog.s
-ld09 \-T0100 \-Lruntime \-Lruntime/\fItarget\fP \-o prog.out \-Cplm prog.o \-lhooks \-lplm
-objcopy09 \-O srec prog.out prog.s19
-.EE
-.RE
-.PP
-where
-.I target
-is one of the hooks directories (ld09 takes
-.BR \-L 's
-directory attached):
-.TP
-.B sim
-the
-.BR sim6809 (1)
-simulator
-.TP
-.B coco
-the Tandy Color Computer under Color BASIC
-.RB ( \-T3000 ,
-and
-.B "objcopy09 \-O decb"
-for a .BIN file)
-.TP
-.B flex
-FLEX 9 commands
-.RB ( "objcopy09 \-O flex" )
-.TP
-.B simon6809
-the Simon6809 board, under its BUGGY monitor
-.RB ( \-T0400 )
-.TP
-.B kswichit
-Wichit Sirichote's 6809 Microprocessor Kit
-.RB ( \-T0200 )
-.TP
-.B searle6809
-Grant Searle's 6809 SBC, under ASSIST09 or BASIC
-.RB ( \-T1000 )
-.TP
-.B example
-a template for a board with an MC6850 ACIA: assemble a copy of its
-.I hooks.s
-and link it in place of
-.B \-lhooks
-.PP
-A program of several modules is linked from all their objects.
-The module with statements is the main module, whose
-.I PLM_MAIN
-the start-up code calls; the others hold declarations and procedures.
+A program of several modules is compiled one module at a time.
+The module with statements is the main module; the others hold
+declarations and procedures.
 Modules call each other's PUBLIC procedures through EXTERNAL declarations.
-.PP
-An OS-9 module, compiled with
-.BR \-\-os9 ,
-is linked with its data at 0
-.RB ( \-i ,
-reached through U), the OS-9 start-up code
-.I crtplmos9.o
-and the
-.I os9
-hooks, then made a module by objcopy09, which writes the header, the
-name and the CRC, with
-.B \-d
-bytes of stack in the data area (plm01 uses 256):
-.PP
-.RS
-.EX
-as09 \-o prog.o prog.s
-ld09 \-i \-Lruntime \-Lruntime/os9 \-o prog.out \-Cplmos9 prog.o \-lhooks \-lplm
-objcopy09 \-O os9 \-n prog \-v 1 \-d 256 prog.out prog
-.EE
-.RE
 .SH OPTIONS
-Numbers may be written in PL/M style
-.RB ( 100H ),
-with
-.B $
-or
-.B 0x
-for hexadecimal, or in decimal.
 .TP
 .BI \-o " file"
 Write the assembly to
@@ -169,24 +68,12 @@ after the directory of the including file.
 May be given more than once.
 .TP
 .B \-\-vectors
-Also emit the 6809's vector table, $FFF0 to $FFFF: the reset vector, and
-the IRQ, FIRQ and NMI vectors of any INTERRUPT procedures (0 for the
-others), for programs that run from ROM or straight from reset.
+Also emit the vector table, $FFF0 to $FFFF: the reset vector, and the
+vectors of any INTERRUPT procedures, for programs that run from ROM or
+straight from reset.
 Only for the main module.
-The table is in segment 15; link with the script
-.I runtime/vectors.ld
-.RB ( \-Sruntime/vectors.ld ),
-which puts it at $FFF0 and has ld09 write S-records itself.
-.TP
-.B \-\-os9
-Generate a position-independent, reentrant OS-9 program module.
-Variables are kept in the process's data area, in one common block at its
-start, and addressed through U.
-.TP
-.BI \-\-memory " n"
-With
-.BR \-\-os9 :
-bytes of the data area for the predeclared array MEMORY (default 0).
+In version 0.1.0 it is still the 6809's table; milestone M4 redoes it for
+the 6801's.
 .TP
 .B \-\-tokens
 Print the program's tokens and stop.
@@ -199,6 +86,13 @@ Print a usage summary and exit.
 .TP
 .B \-\-version
 Print the version and exit.
+.PP
+plm09's
+.B \-\-os9
+and
+.B \-\-memory
+options (for OS-9 modules, which the 6801 doesn't have) are not part of
+plm01.
 .SH DIAGNOSTICS
 Errors and warnings are printed as
 .IP
@@ -216,83 +110,27 @@ An error in the program, or a file that couldn't be read or written.
 .TP
 .B 2
 A usage error.
-.PP
-Before 0.7.0, plmc01 wrote lwasm source and had the options
-.B \-\-org
-(now ld09's
-.BR \-T ),
-.B \-\-obj
-(now every output is an object), and for OS-9 modules
-.B \-\-name
-and
-.B \-\-stack
-(now objcopy09's
-.B \-n
-and
-.BR \-d );
-it rejects them with a message saying so.
 .SH EXAMPLES
-Compile, assemble, link and run a program in the simulator:
+Check a program and print its syntax tree:
 .PP
 .RS
 .EX
-plmc01 \-o sum.s sum.plm
-as09 \-o sum.o sum.s
-ld09 \-T0100 \-Lruntime \-Lruntime/sim \-o sum.out \-Cplm sum.o \-lhooks \-lplm
-objcopy09 \-O srec sum.out sum.s19
-sim6809 sum.s19
+plmc01 \-\-ast sum.plm
 .EE
 .RE
 .PP
-Build an OS-9 module:
+Compile a program whose $INCLUDE files are in the directory
+.IR include :
 .PP
 .RS
 .EX
-plmc01 \-\-os9 \-o sum.s sum.plm
-as09 \-o sum.o sum.s
-ld09 \-i \-Lruntime \-Lruntime/os9 \-o sum.out \-Cplmos9 sum.o \-lhooks \-lplm
-objcopy09 \-O os9 \-n sum \-v 1 \-d 256 sum.out sum
-sim6809 \-\-os9 sum
-.EE
-.RE
-.PP
-Build a program from two modules, main.plm (with the statements) and
-util.plm:
-.PP
-.RS
-.EX
-plmc01 \-o main.s main.plm
-plmc01 \-o util.s util.plm
-as09 \-o main.o main.s
-as09 \-o util.o util.s
-ld09 \-T0100 \-Lruntime \-Lruntime/sim \-o demo.out \-Cplm main.o util.o \-lhooks \-lplm
-objcopy09 \-O srec demo.out demo.s19
-sim6809 demo.s19
-.EE
-.RE
-.PP
-A CoCo program, loaded at $3000, as a .BIN file for LOADM:
-.PP
-.RS
-.EX
-plmc01 \-o hello.s hello.plm
-as09 \-o hello.o hello.s
-ld09 \-T3000 \-Lruntime \-Lruntime/coco \-o hello.out \-Cplm hello.o \-lhooks \-lplm
-objcopy09 \-O decb hello.out HELLO.BIN
+plmc01 \-I include \-o prog.s prog.plm
 .EE
 .RE
 .SH SEE ALSO
-.BR as09 (1),
-.BR ld09 (1),
-.BR objcopy09 (1),
-.BR sim6809 (1)
-.PP
 The plmc01 manual,
-.\" installed-paths
-.\" .I /usr/share/doc/plm01-doc/plmc01.pdf
-.\" (in the plm01-doc package),
-.\" source-paths
 .I docs/plmc01.pdf
-in the plm01 source tree,
-.\" /source-paths
-describes the language, the hooks and the generated code in detail.
+in the plm01 source tree (in the plm01-doc package,
+.IR /usr/share/doc/plm01-doc/plmc01.pdf ),
+describes the language, the diagnostics and the state of the code
+generator in detail.

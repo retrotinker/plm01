@@ -2,12 +2,12 @@
 # plm01 test runner.
 #   run_tests.sh man|lex|parse|err          run one suite (make test: M1)
 #   run_tests.sh rt|run|obj|fuzz [N]|one FILE.plm
-#                                           skipped until M2/M3 (see below)
+#                                           skipped until M2-M4 (see below)
 # man, lex, parse and err need only plmc01, python3 and groff.
 #
 # rt, run, obj, fuzz and one are plm09's suites, kept with their test
 # files: they assemble, link and run programs, and so wait for the 6801
-# runtime (M2: rt) and code generator (M3: run, obj, fuzz, one).  Their
+# runtime (M2: rt) and code generator (M3: run, fuzz, one; M4: obj).  Their
 # code below still uses plm09's 6809 tools (bcc09's as09, ld09 and
 # objcopy09, and sim6809), which M2 replaces with mc6801-tools' as01, ld01
 # and objcopy01 and sim6801; need_tools() looks them up only when such a
@@ -276,9 +276,10 @@ case ${1:-} in
     parse) suite_golden parse --ast ast ;;
     err)   suite_err ;;
     man)   suite_man ;;
-    # M2 enables rt (need_tools; suite_rt), M3 run, obj, fuzz and one
+    # M2 enables rt (need_tools; suite_rt), M3 run, fuzz and one, M4 obj
     rt)    not_yet rt "the 6801 runtime (M2)" ;;
-    run|obj|fuzz) not_yet "$1" "the 6801 code generator (M3)" ;;
+    run|fuzz) not_yet "$1" "the 6801 code generator (M3)" ;;
+    obj)   not_yet obj "the 6801 code generator's modules (M4)" ;;
     one)   echo "one: not yet: needs the 6801 code generator (M3)" >&2; exit 2 ;;
     *) echo "usage: $0 rt|man|lex|parse|err|run|obj|fuzz [N]|one FILE" >&2; exit 2 ;;
 esac
