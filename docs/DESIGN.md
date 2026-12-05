@@ -3,7 +3,7 @@
 This is the design document. plm01 is a fork of plm09, a PL/M-80 compiler
 for the 6809, and is being turned into a compiler for the MC6801/6803 and
 HD6301/6303 in the [milestones](#milestones) below. Sections describe what
-is built at the current milestone (M1), what is still plm09's and is to be
+is built at the current milestone (M2), what is still plm09's and is to be
 rewritten, and the plan for the rest. The user manual is `plmc01.md` (PDF
 alongside).
 
@@ -12,13 +12,13 @@ alongside).
 
 **The fork.** plm01 was cloned from plm09 at 0.7.0-3 (commit `c0b93fad8905`), with plm09's history; its `origin` remote and tags were removed, and the version starts again at 0.1.0. The front end (lexer, parser, sema, symtab, util) carries over unchanged in substance. The code generator's emit layer gets a near rewrite for the 6801, keeping its structure (one `gen_*` per construct, the names in the output, the layout of the file).
 
-**Status: M1 (the skeleton) is done.** plmc01 builds (`build/plmc01`), the front end is complete and tested (man, lex, parse and err suites), and the 6809-only parts are gone. The code generator still emits plm09's 6809 assembly for as09, and `runtime/` is still plm09's 6809 source, neither built nor installed; [Codegen](#codegen-srccodegenc) below describes that plm09 code, which M3 and M4 replace.
+**Status: M2 (the runtime) is done** (version 0.2.0). plmc01 builds (`build/plmc01`), the front end is complete and tested (man, lex, parse and err suites), and the 6809-only parts are gone (M1). The runtime is the 6801's: start-up code, runtime routines and the sim and example hooks, assembled with as01 and archived with ar01 by `make`, installed by `make install`, and tested by the rt suite in sim6801 ([Runtime libraries and targets](#runtime-libraries-and-targets)). The code generator still emits plm09's 6809 assembly for as09; [Codegen](#codegen-srccodegenc) below describes that plm09 code, which M3 and M4 replace.
 
 **Removed at M1, with why:**
 - `--os9`, `--memory` and everything only they used: codegen's position-independent mode (`pic`: `var_ref`'s `,U`/`,PCR`, `LBSR`/`LBRA` in `emit_call`/`emit_jump`, `emit_data_area`, `emit_code_aliases`, the OS-9 module layout), `sema_pic` and its errors, `runtime/crt0os9.s`, `runtime/os9/`, the os9 and nitros9 suites, their err tests, contrib's OS-9 target. The 6801 has no OS-9, and no `,PCR` addressing, long relative calls or second index register for a data pointer. INITIAL AT a number keeps its start-up template (`needs_template()`).
 - The messages for options plm09 0.7.0 had removed (`--org`, `--obj`, `--name`, `--stack`): plm01 never had them, so they are unknown options.
 - The 6809 targets coco, flex, simon6809, kswichit and searle6809 (`runtime/TARGET/`, their test directories and fixtures), their suites (coco, xroar, flex, dragonflex, simon6809, kswichit, searle6809) and the tools only they used (`tools/coco_screen.py`, `tools/flexdisk.py`).
-- The runtime's build and installation rules, the RPM's documentation patch (`tools/rpmdocs.py`, kept for M2) and the RPM's dependencies on bcc09 and sim6809: M2 brings them back for the 6801.
+- The runtime's build and installation rules, the RPM's documentation patch (`tools/rpmdocs.py`) and the RPM's dependencies on bcc09 and sim6809: M2 brought them back for the 6801 (mc6801-tools and sim6801).
 
 ## The 6801 and the code generation plan
 
@@ -50,15 +50,17 @@ The repository is `/home/linville/claude/plm01/`, a git repository with plm09's 
 ```
 Makefile  README.md  CLAUDE.md  TODO (plans)  LICENSE (MIT)  plm01.spec (Fedora RPM)  plm01.rpmlintrc  .gitignore
 src/      main.c util.[ch] lexer.[ch] ast.[ch] parser.[ch] symtab.[ch] sema.[ch] codegen.[ch]
-runtime/  plm09's 6809 runtime, not built at M1 (rewritten for the 6801 in M2):
+runtime/  the 6801 runtime for as01/ld01 (M2), built in place by make:
           crt0.s (-> crtplm.o)  mul16.s div16.s copy.s time.s parity.s (-> libplm.a)
-          sim/hooks.s (-> libhooks.a)  example/hooks.s (ACIA template)
-          vectors.ld (ld09 script for --vectors programs; redone in M4)
+          sim/hooks.s (-> sim/libhooks.a: sim6801 --io 0xFF00)
+          example/hooks.s (template: the 6801's on-chip SCI)
+          vectors.ld (plm09's ld09 script for --vectors programs; unused, redone in M4)
 tests/    run_tests.sh
           lex/*.plm+.tok  parse/*.plm+.ast  err/*.plm+.err (+ err/include/)
-          kept for M2-M4: rt/*.s+.out, rt/harness.s; run/*.plm+.out[+.rc][+.in] (+ run/include/);
+          rt/*.s+.out, rt/harness.s (M2)
+          kept for M3-M4: run/*.plm+.out[+.rc][+.in] (+ run/include/);
           obj/NAME/main.plm + other modules + main.out[+.rc][+.in]; gen/exprgen.c (fuzz)
-tools/    rpmdocs.py (the RPM's documentation patch; unused until M2 installs the runtime)
+tools/    rpmdocs.py (the RPM's documentation patch: runtime paths to the installed runtime)
 contrib/  Makefile hello.plm sum.plm, obj/ (plm09's examples for an installed runtime; M3/M4)
 docs/     DESIGN.md  plmc01.md/.pdf  tex/footnotehyper.sty  man/plmc01.1
 .github/workflows/ci.yml
@@ -68,19 +70,19 @@ docs/     DESIGN.md  plmc01.md/.pdf  tex/footnotehyper.sty  man/plmc01.1
 
 | Target | Effect |
 |---|---|
-| `all` | builds `build/plmc01` with `-std=c11 -Wall -Wextra $(WERROR) $(CPPFLAGS) $(CFLAGS)` and `$(LDFLAGS)`; `CFLAGS` (default `-O2 -g`) and `LDFLAGS` can be replaced, as rpmbuild does, and `WERROR` (default `-Werror`) is emptied by the spec; `VERSION` (0.1.0) becomes `PLM01_VERSION`, printed by `--version`. No runtime rules until M2 |
-| `install` | copies `plmc01` to `$(DESTDIR)$(BINDIR)` and its man page to `$(DESTDIR)$(MANDIR)/man1`; `BINDIR` defaults to `$(PREFIX)/bin`, `MANDIR` to `$(PREFIX)/share/man`, `PREFIX` to `/usr/local` (M2 adds the runtime in `DATADIR/plm01/runtime`) |
-| `rpm`, `srpm` | `git archive` of the tag `v$(VERSION)` (HEAD if there is none yet; the same files as GitHub's release archive, the spec's `Source0`) to `build/rpm/SOURCES/plm01-$(VERSION).tar.gz`, then (for `rpm`, after removing earlier builds' `RPMS` and `SRPMS`) `rpmbuild -ba`/`-bs plm01.spec` with `_topdir` `build/rpm`. The spec builds and installs plmc01 and the man page, ships the committed `docs/plmc01.pdf` in the noarch `plm01-doc`, and `%check` runs `make test` |
-| `test` | runs the suites man, lex, parse, err |
-| `man-test`, `lex-test`, `parse-test`, `err-test` | one suite each |
-| `rt-test`, `run-test`, `obj-test`, `fuzz-test N=200` | report "not yet" until M2 (rt), M3 (run, fuzz), M4 (obj) |
+| `all` | builds `build/plmc01` with `-std=c11 -Wall -Wextra $(WERROR) $(CPPFLAGS) $(CFLAGS)` and `$(LDFLAGS)`; `CFLAGS` (default `-O2 -g`) and `LDFLAGS` can be replaced, as rpmbuild does, and `WERROR` (default `-Werror`) is emptied by the spec; `VERSION` (0.2.0) becomes `PLM01_VERSION`, printed by `--version`. Also `runtime`: `runtime/crtplm.o`, `runtime/libplm.a` (`RT_MODULES`) and `runtime/sim/libhooks.a` (`HOOK_TARGETS`), in place, with `$(AS01)` and `$(AR01)` (default `as01`, `ar01`) |
+| `install` | copies `plmc01` to `$(DESTDIR)$(BINDIR)`, its man page to `$(DESTDIR)$(MANDIR)/man1`, and the runtime (`runtime/*.s`, `crtplm.o`, `libplm.a`, and `sim/` and `example/` with their sources and libraries) to `$(DESTDIR)$(DATADIR)/plm01/runtime`; `BINDIR` defaults to `$(PREFIX)/bin`, `MANDIR` to `$(PREFIX)/share/man`, `DATADIR` to `$(PREFIX)/share`, `PREFIX` to `/usr/local`. `vectors.ld` (plm09's) isn't installed |
+| `rpm`, `srpm` | `git archive` of the tag `v$(VERSION)` (HEAD if there is none yet; the same files as GitHub's release archive, the spec's `Source0`) to `build/rpm/SOURCES/plm01-$(VERSION).tar.gz`, and the documentation patch `plm01-$(VERSION)-datadir.patch`: `tools/rpmdocs.py` run on the files of `RPMDOCS` (README.md, docs/plmc01.md, docs/man/plmc01.1) in an unpacked copy of the tarball, which rewrites every `-Lruntime`, `-Sruntime/...`, `-I runtime` and `runtime/...` path to `$(rpm --eval %{_datadir})/plm01/runtime`, and swaps each `<!-- source-paths -->` block (`.\" source-paths` in the man page) for the `installed-paths` block before it, with `@RUNTIME@` filled in (it fails if a file doesn't change). Then (for `rpm`, after removing earlier builds' `RPMS` and `SRPMS`) `rpmbuild -ba`/`-bs plm01.spec` with `_topdir` `build/rpm`. The spec applies the patch, builds plmc01 and the runtime, rebuilds the PDF from the patched Markdown into the noarch `plm01-doc`, installs the runtime in `%{_datadir}/plm01/runtime`, and `%check` runs `make test` |
+| `test` | runs the suites rt, man, lex, parse, err |
+| `rt-test`, `man-test`, `lex-test`, `parse-test`, `err-test` | one suite each |
+| `run-test`, `obj-test`, `fuzz-test N=200` | report "not yet" until M3 (run, fuzz), M4 (obj) |
 | `run F=x.plm` | reports "not yet" until M3 |
 | `docs` | build `docs/*.pdf` from the Markdown (pandoc + xelatex) |
 | `clean` | remove `build/` |
 
-**CI.** `.github/workflows/ci.yml`: `make test` with gcc and clang in a `fedora:44` container, needing only make, the compiler, python3, groff and diffutils. M2 adds sim6801 and mc6801-tools built from their masters.
+**CI.** `.github/workflows/ci.yml`: `make test` with gcc and clang in a `fedora:44` container (make, the compiler, python3, groff and diffutils), with mc6801-tools' `as`, `ar` and `ld` directories (as01, ar01, ld01, objcopy01) and sim6801 built from their masters and put on PATH, so a change there that breaks plm01 shows. Failing runs upload `build/tests/`.
 
-**Test runner.** `tests/run_tests.sh SUITE` runs one suite; man, lex, parse and err need only plmc01, python3 and groff. The rt, run, obj and fuzz suites (and `one`) keep plm09's code, which assembles, links and runs programs with bcc09's tools and sim6809 (looked up by `need_tools()` only when such a suite runs), but are reported "not yet" and skipped until their milestone moves them to mc6801-tools and sim6801.
+**Test runner.** `tests/run_tests.sh SUITE` runs one suite; man, lex, parse and err need only plmc01, python3 and groff. rt (and the run, obj and fuzz suites and `one`, whose code is plm09's otherwise) look up as01, ld01, objcopy01 and sim6801 through `need_tools()` only when such a suite runs: from PATH, or `AS01=`, `LD01=`, `OBJCOPY01=`, `SIM6801=` (the Makefile exports them), failing with exit status 2 and the project's URL if one is missing; programs run in `sim6801 --io 0xFF00` (`SIMIO`). run, obj and fuzz (and `one`) are reported "not yet" and skipped until M3 and M4.
 
 ## Language subset (tiny core)
 **Source**
@@ -215,7 +217,7 @@ The full list of messages is in `plmc01.md`.
 ## Codegen (src/codegen.c)
 
 **This section describes plm09's 6809 code generator, which plmc01 still
-uses at M1.** M3 rewrites its emit layer for the 6801 with code generation
+uses at M2.** M3 rewrites its emit layer for the 6801 with code generation
 "A" (see [The 6801 and the code generation plan](#the-6801-and-the-code-generation-plan)),
 and M4 the procedures, REENTRANT frames, modules and interrupts. What it
 shows is the structure the rewrite keeps: one `gen_*` per construct, the
@@ -340,14 +342,14 @@ These can't clash with user names because PL/M identifiers have no `_`.
 4. `.TEXT` again: the constant lists (after anything that may use one), and with `--vectors` the table in `LOC 15` (eight words for $FFF0–$FFFF: reserved, SWI3, SWI2, FIRQ, IRQ, SWI, NMI, reset; `RT_INTn`, `RT_START`, 0)
 5. an `IMPORT` for each name `need()` collected (runtime and hook routines through `call_rt()`, EXTERNAL procedures and labels through `ext()`), then `END`
 
-crtplm.o's `RT_START` saves the caller's S in `RT_ENTRYS`, loads S from `RT_STACKTOP` unless that is 0 (keeping the caller's stack), sets DP = 0, then `JSR PLM_MAIN`, `CLRB`, `JMP PLM_EXIT`.
+crtplm.o's `RT_START` saves the caller's S in `RT_ENTRYS`, loads S from `RT_STACKTOP` unless that is 0 (keeping the caller's stack), then `JSR PLM_MAIN`, `CLRB`, `JMP PLM_EXIT` (plm09's also set DP = 0; since M2 it is the 6801's, see [Runtime libraries and targets](#runtime-libraries-and-targets)).
 
-**The hooks contract.** A hooks module (`hooks.s`, as09) must define and export:
+**The hooks contract** (the 6801's since M2, with `RT_TIMEK` = (`RT_CYCLES100` − 7) / 6 for the 6801's `RT_TIME`; plm09's was (`RT_CYCLES100` − 4) / 8). A hooks module (`hooks.s`, as09 in plm09, as01 now) must define and export:
 - `RT_STACKTOP`
 - `PLM_EXIT` (exit status in B; must not return)
 - `PLM_HALT`
 - `PLM_SETINT` (B = interrupt number, X = entry routine), only for programs with INTERRUPT procedures
-- `RT_CYCLES100` (cycles in 100 µs) and `RT_TIMEK` = (`RT_CYCLES100` − 4) / 8, only for programs using TIME
+- `RT_CYCLES100` (cycles in 100 µs) and `RT_TIMEK`, only for programs using TIME
 - one label per EXTERNAL procedure the program uses
 
 Other details:
@@ -363,37 +365,48 @@ Other details:
 - `--tokens`, `--ast` (debug dumps, used by the golden tests)
 - `-h`
 
-## Runtime libraries and targets (M2 on)
+## Runtime libraries and targets
 
-plm09's runtime is kept in `runtime/` as the model for the 6801's, and is
-neither built nor installed at M1:
+M2 rewrote plm09's runtime for the 6801, keeping its names, its link
+scheme and the hook ABI. All of it is as01 source, assembled in place by
+`make` (so `-Lruntime -Lruntime/TARGET` finds it in the source tree as in
+the installed one, `DATADIR/plm01/runtime`):
 
-- `crt0.s` (`crtplm.o`, linked first): saves the caller's S in `RT_ENTRYS`, loads S from `RT_STACKTOP` unless that is 0, calls `PLM_MAIN`, then `PLM_EXIT` with B = 0.
-- `libplm.a`, one module per routine so the linker takes only those used: `mul16` (`RT_MUL16`, X × D), `div16` (`RT_DIV16`, X / D, quotient in D, remainder in X), `copy` (`RT_COPY`, MOVE and INITIAL AT templates), `time` (`RT_TIME`, timed by the hooks' `RT_CYCLES100`/`RT_TIMEK`), `parity` (`RT_PARITY`).
-- `TARGET/libhooks.a`, chosen by `-L`: `PUTCH`, `PUTDEC`, `GETCH`, `EXIT`, and `RT_STACKTOP`, `PLM_EXIT`, `PLM_HALT`, `RT_CYCLES100`/`RT_TIMEK`, `PLM_SETINT` (the hooks contract, under [Codegen](#codegen-srccodegenc)).
+- `crt0.s` → `crtplm.o` (`ld01 -Cplm`, linked first, `ENTRY RT_START`): saves the caller's S in `RT_ENTRYS` (`.BSS`), `LDX #RT_STACKTOP` / `BEQ` / `TXS` unless that is 0, `JSR PLM_MAIN`, then `CLRB` and `JMP PLM_EXIT`. No DP to set. `TXS` gives S = X − 1, and the 6801 stores a pushed byte at S before decrementing it, so `RT_STACKTOP` keeps plm09's meaning: the stack is the memory below it. `RT_STACKTOP` = 0 keeps the caller's stack, for hooks that return through `LDS RT_ENTRYS` / `RTS`.
+- `libplm.a` (ar01), one module per routine so ld01 links only those a program imports:
 
-M2 rewrites them for the 6801 and builds them with mc6801-tools (as01,
-ar01), installed in `DATADIR/plm01/runtime`; the RPM's documentation patch
-(`tools/rpmdocs.py`) and the rpmlintrc filters for the installed libraries
-come back with it. as01 facts to keep in mind (from mc6801-tools'
-notes): location counters 0–1 text, `.DATA` 3, `.BSS` 4 (a `NOLOAD` `.bss`
-by default); `ORG` only with `-b`; `ENTRY` is a directive; `DPAGE n` makes
-a counter page-zero data, range-checked by ld01; long branches are relaxed
-to short ones when in reach (no `LBRN`); `-c 6301` or a `CPU` directive
-enables the HD6301's instructions, recorded in the object.
+| Routine | In | Out | Changes |
+|---|---|---|---|
+| `RT_MUL16` | X = left, D = right | D = low 16 bits of X × D | A, B, CC; X restored (left) |
+| `RT_DIV16` | X = dividend, D = divisor | D = quotient, X = remainder; ÷0 gives `$FFFF` and the dividend | A, B, X, CC |
+| `RT_COPY` | X = source, D = count, `RT_CDST` = destination | copies upwards; X = source + count, `RT_CDST` = destination + count | A, B, X, CC |
+| `RT_TIME` | B = n | waits n × 100 µs | B, X, CC |
+| `RT_PARITY` | B | B = `$FF` if even parity, else 0 | A, B, CC; X kept |
+
+  - **No `,S` addressing:** `RT_MUL16` and `RT_DIV16` push their operands and reach them with `TSX` / `n,X` (re-done after each push, since X doesn't follow S); `RT_MUL16` ends with three `PULX`, the last of which gives back the left operand (cheaper than six `INS`, and it makes X preserved). Both are reentrant, as in plm09. `RT_DIV16` has no `CMPD`: it subtracts the divisor and adds it back when that borrows. The remainder never needs a 17th bit (it is at most the dividend's prefix).
+  - **`RT_COPY` (no Y):** plm09 copied D bytes from X to Y. The 6801 has one index register, so only one pointer can live in a register: the source stays in X, and the caller stores the destination in the word `RT_CDST` (in `.BSS`, exported by `copy.o`; M3's codegen must `IMPORT RT_CDST` under `.BSS` and `RT_COPY` under `.TEXT`). The loop swaps X between the source and the destination through `RT_CSRC`, and ends when X reaches `RT_CEND` = source + count (`CPX`; 46 cycles a byte), so a count of 0 copies nothing (plm09 required D > 0) and the pointers may wrap past `$FFFF`. A stack-based alternative was rejected: moving X into a stack slot other than the top needs `TSX`, which loses X. So `RT_COPY` isn't reentrant; **M4** must decide what interrupt entries do about it (save the three words, as they save the flags, when an INTERRUPT procedure can MOVE, or forbid it).
+  - **`RT_TIME`'s arithmetic:** per unit `LDX #RT_TIMEK` (3) + `RT_TIMEK` × (`DEX` 3 + `BNE` 3) + `NOP` (2) + `DECB` (2) + `BNE` (3) = 6 × `RT_TIMEK` + 10 cycles (MC6801 data sheet, as sim6801 counts them); the `NOP` makes it exactly 100 at 1 MHz with `RT_TIMEK` = 15. The hooks define `RT_TIMEK EQU (RT_CYCLES100-7)/6`, the nearest whole number to (`RT_CYCLES100` − 10) / 6, so a unit is within 3 cycles of `RT_CYCLES100` (exact when `RT_CYCLES100` − 10 is a multiple of 6); `RT_CYCLES100` must be at least 16. TIME(0) costs `TSTB` + `BEQ` + `RTS` = 10 cycles after the `JSR`, TIME(n) 10 + n units. The rt suite measures TIME(1), TIME(3) and TIME(255) minus TIME(0) with sim6801's cycle counter: 100, 300 and 25500 exactly. (plm09's 6809 loop gave 104 a unit.) **M6:** the HD6303 runs the loop in 4 × `RT_TIMEK` + 8 cycles (`DEX`, `NOP`, `DECB` 1 each), so a 6303 target needs its own `RT_TIMEK` formula or `RT_TIME`.
+- `TARGET/hooks.s` → `TARGET/libhooks.a`, chosen by `-Lruntime/TARGET -lhooks`. Hooks export `RT_STACKTOP`, `RT_CYCLES100`, `RT_TIMEK` (as01 can't compute with an import, so the hooks compute it), `PLM_EXIT`, `PLM_HALT`, `PLM_SETINT` and their procedures (`PUTCH`, `PUTDEC`, `GETCH`, `EXIT`).
+  - **The hook ABI** (plm09's): each argument pushed as a word, low byte first (`PSHB`, `PSHA`), left to right; the last also in D; the caller pops (`INS` / `PULX`, M3's choice); after `TSX` the return address is at `0,X` and the last argument at `2,X`, plm09's `2,S` offsets. Hooks may change A, B, X, CC.
+  - **`sim`** (`sim6801 --io 0xFF00`, sim6809's address, clear of the vectors at `$FFF0`): `RT_STACKTOP` `$FF00` (stack from `$FEFF` down, just below the I/O block); `RT_CYCLES100` 100 (sim6801 counts data-sheet cycles; 100 per 100 µs is a 1 MHz E clock, as plm09 chose for sim6809); `PLM_EXIT` writes B to +2 (and loops, though sim6801 stops after that instruction); `PUTCH` +0, `GETCH` +1 (0 at end of input), `PUTDEC` `STD` +4/+5. `PLM_SETINT` keeps plm09's numbers until **M4** settles the 6801's: 0 stores X in the IRQ vector `$FFF8`, 2 in the NMI vector `$FFFC` (RAM in sim6801 without `--rom`), and 1 (plm09's FIRQ; the 6801's `$FFF6` is the timer overflow vector) and anything else do nothing. M4 has to choose numbers for IRQ, NMI and the on-chip timer and SCI interrupts (and SWI?), change sema's check and `RT_INTn`, and `PLM_SETINT` with them.
+  - **`example`**: a template linked as an object in place of `-lhooks`, on the 6801's on-chip SCI (RMCR `$10`, TRCSR `$11`, RDR `$12`, TDR `$13`): every MC6801/6803 and HD6301/6303 has it, where plm09's MC6850 ACIA needs a board built around one. There is no hook called at start-up, so `PUTCH` and `GETCH` set the SCI up on first use (RMCR `$05`: internal clock, E/128, 9600 baud with a 4.9152 MHz crystal; TRCSR TE+RE), unless it is already enabled (by a monitor), whose settings are then kept. `RT_CYCLES100` 123 (E = 1.2288 MHz), `RT_STACKTOP` `$8000`, `PUTDEC` through `RT_DIV16` with a 0 byte on the stack below the digits, `PLM_SETINT` empty (use `--vectors`). sim6801 has no on-chip peripherals, so the rt suite only assembles it and links it with `hooks.s`' `PLM_MAIN`.
+
+**ld01, unlike ld09:** `.BSS` is location counter 4, a real `NOLOAD` section after the data (not in the file, not zeroed), so the runtime keeps only scratch words there that it writes before reading (`RT_ENTRYS`, `RT_CDST`, `RT_CSRC`, `RT_CEND`). An import under another location counter than its definition gets a warning (`... is imported under LOC0 in t.o, but defined in LOC4 in ...`), which the suites treat as a failure, so `RT_ENTRYS` and `RT_CDST` are imported under `.BSS`. ld01 reads every object and library before resolving, so the order of `-lhooks -lplm` doesn't matter (ld09 needed hooks before libplm). `ld01 -T` takes C numbers or `$hex` (`-T0x0100`, not ld09's `-T0100`). as01 warns `short branch would do` for a `JSR`/`JMP` that a `BSR`/`BRA` reaches; `LBSR`/`LBRA` pick the short form themselves.
+
+as01 facts to keep in mind (from mc6801-tools' notes): location counters 0–1 text, `.DATA` 3, `.BSS` 4; `ORG` only with `-b`; `ENTRY` is a directive; `DPAGE n` makes a counter page-zero data, range-checked by ld01; long branches are relaxed to short ones when in reach (no `LBRN`); `-c 6301` or a `CPU` directive enables the HD6301's instructions, recorded in the object.
 
 **Targets** (each a `runtime/TARGET/hooks.s`):
 
 | Target | Milestone | Notes |
 |---|---|---|
-| `sim` | M2 | sim6801 with `--io 0xFF00`: sim6809's I/O block (put/get character, exit status, print decimal, interrupt lines, timer, cycle counter) |
-| `example` | M2 | an MC6850 ACIA template, copied and edited for other boards |
+| `sim` | M2 (done) | sim6801 with `--io 0xFF00`: sim6809's I/O block (put/get character, exit status, print decimal, interrupt lines, timer, cycle counter) |
+| `example` | M2 (done) | a template on the 6801's on-chip SCI, copied and edited for other boards |
 | `mc10` | M5 | the TRS-80 MC-10 with the 16K RAM pack, and the Matra Alice: ROM calls and vectors, `.c10` cassette files by objcopy01, a stand-in ROM in sim6801, screen tests under XRoar |
 | `psion` | M7 | the Psion Organiser II (HD6303) |
 | `hx20` | M8 | the Epson HX-20 (two HD6301s) |
 
 ## Simulator
-The tests will run programs in sim6801 (https://github.com/retrotinker/sim6801, local clone `~/claude/sim6801`, with its own CLAUDE.md), a headless MC6801/6803 simulator (`-c 6301` for the HD6301/6303) split out of mc6801-tools at 2.3.0 and extended for plm01: with `--io BASE` it has sim6809's I/O block and exit statuses (the port's byte, 124 at the instruction limit, 125 for an illegal opcode, 2 for a usage error), interrupts and the cycle counter. A change there that plm01 needs is made, released and packaged in sim6801 first. Until M2 no suite runs programs.
+The tests will run programs in sim6801 (https://github.com/retrotinker/sim6801, local clone `~/claude/sim6801`, with its own CLAUDE.md), a headless MC6801/6803 simulator (`-c 6301` for the HD6301/6303) split out of mc6801-tools at 2.3.0 and extended for plm01: with `--io BASE` it has sim6809's I/O block and exit statuses (the port's byte, 124 at the instruction limit, 125 for an illegal opcode, 2 for a usage error), interrupts and the cycle counter. A change there that plm01 needs is made, released and packaged in sim6801 first. The rt suite (M2) runs its programs with `--io 0xFF00`; the cycle counter (+12..+15, latched by reading +12) times `RT_TIME`, and the interrupt lines (+6, +7) test `PLM_SETINT`.
 
 ## Test suites
 | Suite | Milestone | Contents |
@@ -401,12 +414,12 @@ The tests will run programs in sim6801 (https://github.com/retrotinker/sim6801, 
 | man | M1 | `docs/man/plmc01.1` formats without warnings (`groff -man -ww -z`) and names every option `plmc01 --help` lists |
 | lex, parse | M1 | `--tokens` / `--ast` golden files (4 and 16 programs) |
 | err | M1 | 203 programs that must fail; the `.err` file's first line is the expected message, with position; an optional first line `/* PLMCARGS: ... */` passes options (relative to the repository root, as in `include_dir`) |
-| rt | M2 | the runtime libraries from assembly, with hand-checked results (`muldiv`, `misc`, `hooks`; plm09's are 6809 code) |
+| rt | M2 | `tests/rt/X.s` + `X.out`: the runtime libraries called from 6801 assembly, assembled by as01 and linked by ld01 at `$0100` (any as01 or ld01 message fails), with `-Cplm ... -lhooks -lplm` if X exports `PLM_MAIN`, otherwise with `tests/rt/harness.s` (sim6801's `harness.inc` as an ld01 module: `TBEGIN`/`TEND`, `JSR CHKA` + `FCB`, `JSR CHKD` + `FDB`, `JMP DONE` exits with the number of failures) and `-lplm -lhooks`; run in `sim6801 --io 0xFF00`; stdout then `rc=N`. `muldiv` (22 edge cases, X kept by `RT_MUL16`), `misc` (`RT_COPY` with 0 and wrapping, `RT_PARITY`, `RT_TIME` to the cycle), `hooks` (crtplm + sim hooks through the ABI, the stack balanced at `$FEFE`), `setint` (`PLM_SETINT` and the I/O block's IRQ and NMI); then `runtime/example/hooks.s` must assemble and link in place of `-lhooks`. 5 tests |
 | run | M3 | complete programs (`tests/run/`), compiled, assembled, linked and run, output and exit status compared; `/* PLMCARGS: ... */` and `/* LDARGS: ... */` lines give compiler and linker options. REENTRANT, multi-module and interrupt tests wait for M4 |
 | fuzz | M3 | `tests/gen/exprgen.c` random expression programs (half inside a REENTRANT procedure, so not all of them until M4), checked against its independent C model of PL/M-80's typing rules |
 | obj | M4 | programs of several modules (`tests/obj/NAME/`) |
 
-Until their milestone the rt, run, obj and fuzz suites are reported by
+Until their milestone the run, obj and fuzz suites are reported by
 `tests/run_tests.sh` as "not yet" (skipped), and `make test` doesn't run
 them.
 
@@ -414,7 +427,7 @@ them.
 | # | Milestone | Verification | Status |
 |---|---|---|---|
 | M1 | The skeleton: fork plm09 0.7.0-3 with its history; rename plmc09/plm09 to plmc01/plm01 (binary, `--version`, messages, spec, rpmlintrc, docs, man page, `/usr/share/plm01/runtime`), version 0.1.0; remove `--os9`, `--memory`, OS-9 and the 6809-only targets and suites; `make` builds plmc01 only; `make test` runs man, lex, parse and err; CI, spec and docs for M1 | `make test` passes with zero warnings; `make rpm` and rpmlint (0 errors, 0 warnings) | done |
-| M2 | The runtime (crt0, mul16, div16, copy, time, parity) rewritten for the 6801, the sim hooks, built with as01/ar01; the rt suite on sim6801; install of the runtime, the RPM's doc patch and dependencies on mc6801-tools and sim6801; CI with them | rt suite | |
+| M2 | The runtime (crt0, mul16, div16, copy, time, parity) rewritten for the 6801, the sim hooks and the example template (the on-chip SCI), built with as01/ar01; the rt suite on sim6801; install of the runtime, the RPM's doc patch and dependencies on mc6801-tools and sim6801; CI with them; version 0.2.0 | rt suite (5 tests); `make test` with zero warnings; `make rpm` and rpmlint (0 errors, 0 warnings) | done |
 | M3 | Expressions and statements with codegen "A" (stack-depth tracking, `TSX`-based access) | run suite (without REENTRANT) and fuzz | |
 | M4 | Procedures, REENTRANT frames, programs of several modules, INTERRUPT procedures with the 6801's vector table and `--vectors` | obj suite; the rest of the run suite | |
 | M5 | MC-10 and Alice targets: ROM vectors, `.c10` cassette files via objcopy01, a stand-in ROM in sim6801, XRoar screen tests | target suites | |
@@ -429,11 +442,12 @@ in plm09's DESIGN.md and in the git history up to the fork.
 
 ## Known gaps
 - **Language:** PUBLIC and EXTERNAL variables, and `:=`, are not supported. Arrays are one-dimensional and can't be parameters.
-- **Back end:** at M1 everything after sema is plm09's 6809 code generator; the diagnostics about register names (`... is also a 6809 register name`) and INTERRUPT numbers (`the 6809's interrupts are 0 (IRQ), 1 (FIRQ) and 2 (NMI)`) still describe the 6809, and change in M3 and M4.
-- **Unused at M1:** `tools/rpmdocs.py`, the rt/run/obj/fuzz suites' code in `tests/run_tests.sh`, `runtime/`, and `contrib/`'s Makefiles (plm09's, for bcc09 and sim6809).
+- **Back end:** until M3 everything after sema is plm09's 6809 code generator; the diagnostics about register names (`... is also a 6809 register name`) and INTERRUPT numbers (`the 6809's interrupts are 0 (IRQ), 1 (FIRQ) and 2 (NMI)`) still describe the 6809, and change in M3 and M4.
+- **Unused at M2:** the run/obj/fuzz suites' code in `tests/run_tests.sh`, `runtime/vectors.ld` (plm09's ld09 script), and `contrib/`'s Makefiles (plm09's, for bcc09 and sim6809).
+- **Left for M3/M4 by M2:** `RT_COPY`'s interface (destination in `RT_CDST`, imported under `.BSS`) for MOVE and the INITIAL AT prologue; whether interrupt entries save `RT_COPY`'s words; the INTERRUPT numbers and `PLM_SETINT`'s; how callers pop hook arguments (`INS` pairs or `PULX`); what `STACKPTR` reads (the rt `hooks` test assumes `TSX`'s S + 1, the address of the last byte pushed, which matches the 6809's S).
 
 ## Verification (end-to-end)
-- `make && make test` builds plmc01 without warnings and runs the man, lex, parse and err suites.
+- `make && make test` builds plmc01 without warnings and the runtime, and runs the rt, man, lex, parse and err suites.
 - `make rpm`, then `rpmlint -r plm01.rpmlintrc` on the RPMs and the spec: 0 errors, 0 warnings.
 - `make docs` rebuilds the manual.
 

@@ -18,26 +18,29 @@ programming language of the late 1970s, for the Motorola MC6801/6803 and
 the Hitachi HD6301/6303. plm01 is a fork of
 [plm09](https://github.com/retrotinker/plm09), a PL/M-80 compiler for the
 6809, made from plm09 0.7.0-3 (commit `c0b93fad8905`), and it is **in
-development**: this manual describes version 0.1.0, the end of milestone
-**M1, the skeleton**.
+development**: this manual describes version 0.2.0, the end of milestone
+**M2, the runtime**.
 
-**What works at M1.** The front end, carried over from plm09: the lexer
+**What works at M2.** The front end, carried over from plm09: the lexer
 (with `$INCLUDE`), the parser (with LITERALLY substitution) and the
 semantic checks (declarations, types, PL/M-80's typing rules, procedures,
 recursion, labels, structures, BASED variables, AT, INITIAL and DATA). It
 accepts the whole language described in [The language], and reports every
 error described in [Diagnostics]. `--tokens` and `--ast` show how a program
-was read.
+was read. And the **runtime for the 6801**: the start-up code, the runtime
+routines (16-bit multiply and divide, copy, TIME's delay, PARITY) and the
+hooks for the sim6801 simulator, built with mc6801-tools and tested in
+sim6801, ready for the code generator (see [Hooks, runtime and modules]);
+assembly-language programs can already be linked with them.
 
 **What doesn't yet.** The code generator is still plm09's: plmc01 writes
 **6809** assembly, for bcc09's as09, which no 6801 can run. The 6801 code
-generator, the runtime library and the targets come in the next
-milestones:
+generator and the targets come in the next milestones:
 
 | Milestone | Contents |
 |---|---|
 | M1 (done) | the skeleton: the fork, renamed plmc01/plm01; the 6809-only parts removed; build, tests, CI, RPM and documentation for plm01 |
-| M2 | the runtime (start-up code, 16-bit multiply and divide, copy, TIME, PARITY) rewritten for the 6801, the sim6801 hooks, and the `rt` suite on sim6801 |
+| M2 (done) | the runtime (start-up code, 16-bit multiply and divide, copy, TIME, PARITY) rewritten for the 6801, the sim6801 hooks, and the `rt` suite on sim6801 |
 | M3 | expressions and statements on the 6801 (code generation "A": the hardware stack, with the stack depth tracked at compile time and data reached through `TSX`), then the `run` (without REENTRANT) and `fuzz` suites |
 | M4 | procedures, REENTRANT stack frames, programs of several modules (`obj` suite), INTERRUPT procedures with the 6801's vector table and `--vectors` |
 | M5 | the TRS-80 MC-10 (with the 16K RAM pack) and the Matra Alice: ROM vectors, `.c10` cassette files written by objcopy01, a stand-in ROM in sim6801, screen tests under XRoar |
@@ -46,25 +49,26 @@ milestones:
 | M8 | the Epson HX-20 |
 | later | code generation "B": a pool of temporaries, as an optimization |
 
-Programs will be assembled, linked and converted with
+Programs are assembled, linked and converted with
 [mc6801-tools](https://github.com/retrotinker/mc6801-tools) (as01, with
 `-c 6301` for the HD6301's instructions, ld01, ar01 and objcopy01), and the
-tests will run them in [sim6801](https://github.com/retrotinker/sim6801),
+tests run them in [sim6801](https://github.com/retrotinker/sim6801),
 whose `--io` I/O block is the one plm09's tests use in sim6809. As in plm09,
-all I/O will go through a small **hooks library** chosen at link time, so
-the compiler's output won't depend on the machine; the targets planned are
-sim6801, the MC-10 and the Alice, the Psion Organiser II, the Epson HX-20,
-and a template for a board with an MC6850 ACIA.
+all I/O goes through a small **hooks library** chosen at link time, so
+the compiler's output doesn't depend on the machine; there are hooks for
+sim6801 and a template for a board of your own (on the 6801's serial
+interface), and the targets planned are the MC-10 and the Alice, the Psion
+Organiser II and the Epson HX-20.
 
 **What was removed from plm09, and why.** The 6801 has no OS-9 and none of
 the 6809's position-independent addressing (`,PCR`, `LBSR`, U as a data
 pointer), so `--os9` and `--memory` and the OS-9 start-up code and hooks
 went, with their tests. The CoCo, FLEX, Simon6809, 6809 Microprocessor
 Kit and Grant Searle SBC targets are 6809 machines, so their hooks, test
-suites and tools went too. `runtime/` still has plm09's sim and example
-hooks, start-up code and runtime routines (6809 source, to be rewritten in
-M2), and `runtime/vectors.ld` (to be redone for the 6801's vectors in
-M4).
+suites and tools went too. plm09's sim and example hooks, start-up code
+and runtime routines were rewritten for the 6801 in M2; its ld09 script
+for `--vectors` programs, `vectors.ld`, is still in the runtime directory,
+unused, until M4 redoes it for the 6801's vectors.
 
 **Main features of the language**
 
@@ -91,34 +95,50 @@ M4).
 `plmc01` is plain C11. From the top of the plm01 tree:
 
 ```
-make            # builds build/plmc01
-make test       # runs the man, lex, parse and err suites
-make install    # copies plmc01 to BINDIR and its man page to MANDIR/man1
+make            # builds build/plmc01 and the runtime libraries
+make test       # runs the rt, man, lex, parse and err suites
+make install    # copies plmc01 to BINDIR, its man page to MANDIR/man1
+                # and the runtime to DATADIR/plm01/runtime
 ```
 
-`make` compiles with `-std=c11 -Wall -Wextra -Werror` (`WERROR=` drops
-`-Werror`). It doesn't build the runtime libraries at M1: `runtime/` is
-still plm09's 6809 source, and M2 brings back the rules that build it with
-mc6801-tools. `make test` needs only plmc01, python3 and groff (see
-[Testing]).
+`make` compiles plmc01 with `-std=c11 -Wall -Wextra -Werror` (`WERROR=`
+drops `-Werror`), and assembles the runtime libraries in place (see [Hooks,
+runtime and modules]) with as01 and ar01 from
+[mc6801-tools](https://github.com/retrotinker/mc6801-tools) 2.3.0 or
+later (`AS01=` and `AR01=` name others). The `rt` suite of `make test`
+links with its ld01 and objcopy01 and runs programs in
+[sim6801](https://github.com/retrotinker/sim6801) 1.0.0 or later, found
+on PATH or given by `LD01=`, `OBJCOPY01=` and `SIM6801=`; the other suites
+need only plmc01, python3 and groff (see [Testing]).
 
 `BINDIR` defaults to `$(PREFIX)/bin`, and `PREFIX` to `/usr/local`; for
 example `make install BINDIR=~/bin`. `DESTDIR` is put in front for staged
 installs. The man page `plmc01(1)` (from `docs/man/`) goes to
 `MANDIR/man1`, `MANDIR` defaulting to `$(PREFIX)/share/man`, so `man
-plmc01` summarizes the options. M2 will install the runtime in
-`DATADIR/plm01/runtime` (`/usr/share/plm01/runtime` in the RPM).
+plmc01` summarizes the options.
+
+<!-- installed-paths
+The runtime and hooks files are installed in `@RUNTIME@`, and the commands
+in this manual use that directory.
+-->
+<!-- source-paths -->
+The runtime and hooks files go to `DATADIR/plm01/runtime` (`DATADIR`
+defaults to `$(PREFIX)/share`): with an installed plm01, write
+`-L/usr/local/share/plm01/runtime -L/usr/local/share/plm01/runtime/sim`
+wherever this manual has `-Lruntime -Lruntime/sim`.
+<!-- /source-paths -->
 
 `make rpm` builds Fedora RPMs from `plm01.spec` (from the release tag
 `v$(VERSION)`, or the committed tree before the version is tagged, into
-`build/rpm`): `plm01` with plmc01 and its man page, and the noarch
-`plm01-doc` with this manual as a PDF
-(`/usr/share/doc/plm01-doc/plmc01.pdf`). `plmc01 --version` prints the
-version:
+`build/rpm`): `plm01` with plmc01, its man page and the runtime, in
+`/usr/share/plm01/runtime` (its documentation is patched to use that
+directory in its commands), and the noarch `plm01-doc` with this manual
+as a PDF (`/usr/share/doc/plm01-doc/plmc01.pdf`). `plmc01 --version`
+prints the version:
 
 ```
 $ build/plmc01 --version
-plmc01 (plm01) 0.1.0
+plmc01 (plm01) 0.2.0
 ```
 
 A first program:
@@ -137,7 +157,7 @@ CALL PUTDEC(TOTAL);
 END SUM;
 ```
 
-At M1, plmc01 checks it and shows how it was read (see [Inspecting the
+At M2, plmc01 checks it and shows how it was read (see [Inspecting the
 compiler's view]):
 
 ```
@@ -148,8 +168,9 @@ PROGRAM SUM
 ```
 
 and `build/plmc01 -o sum.s sum.plm` writes plm09's 6809 assembly for it
-(see [Generated code]). Assembling, linking and running programs on a
-6801 come with M2 and M3.
+(see [Generated code]). Compiling programs for the 6801 comes with M3;
+the runtime they will be linked with is there already (see [Linking a
+program at M2]).
 
 # Command-line usage
 
@@ -159,9 +180,9 @@ plmc01 [options] file.plm
 
 | Option | Meaning |
 |---|---|
-| `-o FILE` | Write the assembly to *FILE*. The default is standard output. At M1 it is plm09's 6809 code, as09 source of an object module (see [Generated code]). |
+| `-o FILE` | Write the assembly to *FILE*. The default is standard output. Until M3 it is plm09's 6809 code, as09 source of an object module (see [Generated code]). |
 | `-I DIR` | Also look for `$INCLUDE` files in *DIR*, after the including file's directory. May be given more than once; the directories are searched in order. See [INCLUDE]. |
-| `--vectors` | Also emit the vector table, `$FFF0`--`$FFFF`, with the reset vector and the entries of any INTERRUPT procedures, for programs that run from ROM or straight from reset. Only for the main module. At M1 it is still the 6809's table (see [The vector table]); M4 redoes it for the 6801's. |
+| `--vectors` | Also emit the vector table, `$FFF0`--`$FFFF`, with the reset vector and the entries of any INTERRUPT procedures, for programs that run from ROM or straight from reset. Only for the main module. Until M4 it is still the 6809's table (see [The vector table]); M4 redoes it for the 6801's. |
 | `--tokens` | Print the token stream and stop. See [Inspecting the compiler's view]. |
 | `--ast` | Print the syntax tree and stop. |
 | `-h`, `--help` | Print a usage summary and exit. |
@@ -186,7 +207,7 @@ plmc01 accepts a **subset** of PL/M-80. Anything outside the subset is
 rejected with an error (see [Unsupported features]), so a program that
 compiles means what PL/M-80 says it means.
 
-This chapter describes the front end, which is complete at M1. Where it
+This chapter describes the front end, which is complete since M1. Where it
 mentions what a construct becomes on the machine (registers, the stack,
 interrupts, the start-up code), it describes plm09's 6809 code generator,
 which plmc01 still uses until M3 and M4 rewrite it for the 6801; such
@@ -682,7 +703,7 @@ END TICK;
 ```
 
 `INTERRUPT n` makes a procedure run when interrupt *n* occurs (PL/M-80
-manual 8.1.6). The 8080's numbers are RST levels. **At M1 the numbers and
+manual 8.1.6). The 8080's numbers are RST levels. **Until M4 the numbers and
 the code are still plm09's, for the 6809**, as described below; M4
 redefines them for the 6801's interrupts (the external IRQ, NMI, and the
 on-chip timer and serial interrupts, each with its own vector) and its
@@ -705,7 +726,8 @@ vector table. On the 6809 they are:
   will be entered again as soon as it returns.
 * **Installation:** at start-up the program calls the hooks' `PLM_SETINT`
   for each INTERRUPT procedure, which points that interrupt at `RT_INTn`
-  (plm09's simulator hooks store the vector). For a ROM-based system,
+  (the sim6801 hooks store it in the vector: see [The hooks
+  provided]). For a ROM-based system,
   `--vectors` also writes `RT_INTn` into the vector table (see [The vector
   table]).
 * **`ENABLE;` and `DISABLE;`** clear and set both the I and F masks
@@ -721,8 +743,9 @@ vector table. On the 6809 they are:
 * **HALT** enables interrupts before it stops the program, as in PL/M-80.
 * **Shared procedures:** a procedure that might be running when an interrupt
   procedure calls it again must be `REENTRANT` (its static variables would
-  otherwise be overwritten). The runtime routines (`RT_MUL16`, `RT_DIV16`)
-  use only the stack and are safe.
+  otherwise be overwritten). The runtime routines `RT_MUL16` and
+  `RT_DIV16` use only the stack and are safe; `RT_COPY` (MOVE) keeps its
+  pointers in fixed memory (see [The runtime routines]).
 * **Rules:**
   * untyped, with no parameters;
   * only at the outer level of the main program, and in a program of
@@ -743,7 +766,7 @@ END PUTCH;
 
 The body may contain only the parameter declarations. In the assembly the
 procedure is called by its exact PL/M name, so it must not be a register
-name; at M1 the list is still the 6809's, as as09 reads them (`A`, `B`,
+name; until M3 the list is still the 6809's, as as09 reads them (`A`, `B`,
 `D`, `X`, `Y`, `U`, `S`, `PC`, `CC`, `DP`, `PCR`), and M3 changes it for
 as01. The calling convention is described under [Calling convention for
 EXTERNAL procedures]. The module IMPORTs the name, which the linker finds
@@ -888,7 +911,7 @@ program), and can give it an attribute.
 * **Rules:**
   * no dimension, `BASED`, type or initialization;
   * PUBLIC and EXTERNAL labels only at the outer level of the main program;
-  * their names can't be register names (at M1, the 6809's), and must not clash with
+  * their names can't be register names (until M3, the 6809's), and must not clash with
     other labels in the assembly (such as hook entry points).
 
 ## Iterative DO
@@ -1106,8 +1129,9 @@ program may declare for its own variables or procedures.
 * **`CALL TIME(n);`** waits `n` × 100 microseconds (`n` is converted to
   BYTE, so at most 25.5 ms). It is a loop timed in CPU cycles, from the
   hooks' `RT_CYCLES100` (cycles in 100 µs; 100 for a 1 MHz CPU), and
-  interrupts make the wait longer. The 6801's delay loop comes with the
-  runtime in M2, and each target's clock rate with its hooks.
+  interrupts make the wait longer. The delay loop is the runtime's
+  `RT_TIME`, exact to the cycle at 1 MHz (see [The runtime routines]),
+  and each target's clock rate comes with its hooks.
 
 ### MEMORY and STACKPTR
 
@@ -1299,41 +1323,280 @@ next multiple of 8 plus 1.
 
 # Hooks, runtime and modules
 
-As in plm09, a plm01 program will be linked from the compiled modules,
-start-up code, a runtime library (only the routines the program uses) and
-a **hooks library** chosen at link time, which holds everything that
-depends on the machine: character I/O (`PUTCH`, `GETCH`, `PUTDEC`), the
-end of the program (`PLM_EXIT`, `PLM_HALT`), the initial stack, TIME's
-clock rate (`RT_CYCLES100`) and the installation of INTERRUPT procedures
-(`PLM_SETINT`). None of it exists for the 6801 yet:
+A plm01 program is linked from the compiled modules, start-up code, a
+runtime library (only the routines the program uses) and a **hooks
+library** chosen at link time, which holds everything that depends on the
+machine: character I/O (`PUTCH`, `GETCH`, `PUTDEC`), the end of the
+program (`PLM_EXIT`, `PLM_HALT`), the initial stack, TIME's clock rate
+(`RT_CYCLES100`) and the installation of INTERRUPT procedures
+(`PLM_SETINT`). At M2 these are 6801 code, assembled with as01 and linked
+with ld01 (mc6801-tools 2.3.0 or later); the code generator that will
+call them comes with M3 (expressions and statements) and M4 (procedures,
+modules, interrupts), so for now they are used from assembly language, as
+the `rt` suite does (see [Linking a program at M2]).
 
-* **M2** rewrites the start-up code and the runtime routines (16-bit
-  multiply and divide, `RT_COPY`, `RT_TIME`, `RT_PARITY`) for the 6801,
-  with hooks for sim6801 (its `--io` I/O block, at `$FF00` as in sim6809),
-  built and linked with mc6801-tools' as01, ar01 and ld01.
-* **M3** and **M4** define the calling convention of EXTERNAL and PUBLIC
-  procedures on the 6801, and the linking of programs of several modules.
-* **M5**, **M7** and **M8** add the MC-10 and Alice, Psion Organiser II and
-  Epson HX-20 hooks; `runtime/example/` becomes a 6801 template for a board
-  with an MC6850 ACIA.
+## How a program is linked
+
+A program is linked from these pieces, all in `runtime/` (built by `make`):
+
+| File | Source | Contents |
+|---|---|---|
+| `crtplm.o` | `crt0.s` | the start-up code, `RT_START`; linked first by ld01's `-Cplm` |
+| `libplm.a` | `mul16.s`, `div16.s`, `copy.s`, `time.s`, `parity.s` | the runtime routines, one module each, so ld01 links only those the program uses |
+| `sim/libhooks.a` | `sim/hooks.s` | the hooks for sim6801; linked by `-lhooks` from the `-Lruntime/sim` directory |
+| (none) | `example/hooks.s` | a template for real hardware, assembled and linked as an object in place of `-lhooks` |
+
+The main module exports `PLM_MAIN` (its statements); the modules IMPORT
+what they use (the hooks, the runtime routines, the EXTERNAL procedures),
+and ld01 resolves those names from the objects and libraries. Nothing in
+the compiled code will depend on the target, so the same object file can
+be linked for different machines; only the hooks directory and the load
+address change:
+
+```
+ld01 -T0x0100 -Lruntime -Lruntime/sim -o prog.aout -Cplm prog.o -lhooks -lplm
+objcopy01 -O srec prog.aout prog.s19
+sim6801 --io 0xFF00 prog.s19
+```
+
+ld01's default layout puts the code at the `-T` address (`crtplm.o`
+first, so the program starts at that address), the initialized data
+(`.DATA`) after it, and then the uninitialized data (`.BSS` and common
+blocks), which isn't stored in the file: ld01's `.bss` is a real `NOLOAD`
+section, unlike ld09's, so its contents are whatever was in memory. The
+runtime keeps only scratch words there (`RT_ENTRYS` and `RT_COPY`'s
+pointers), which it writes before reading.
+
+**Start-up.** `RT_START`, the program's entry point, saves the stack
+pointer it was entered with in `RT_ENTRYS`, sets S from `RT_STACKTOP`
+(unless that is 0), calls `PLM_MAIN`, and then jumps to `PLM_EXIT` with
+B = 0. The 6801 has no direct page register: direct addressing always
+reaches page zero, so there is nothing else to set up. `RT_STACKTOP` is
+one above the stack: `TXS` makes S = `RT_STACKTOP` − 1, where the 6801
+pushes its first byte, so the stack is the memory below `RT_STACKTOP`, as
+on the 6809.
+
+## What a hooks file must define
+
+A hooks file is an as01 source file whose symbols are EXPORTed:
+
+| Symbol | Purpose |
+|---|---|
+| `RT_STACKTOP` | The initial stack: the stack is the memory below this address (S = `RT_STACKTOP` − 1). The value 0 means "keep the caller's stack". |
+| `PLM_EXIT` | Jumped to when the program ends, with the exit status in B (0 for a normal end). Must not return. |
+| `PLM_HALT` | Jumped to by `HALT`. |
+| `RT_CYCLES100`, `RT_TIMEK` | Only for programs that use `TIME`: CPU (E clock) cycles in 100 microseconds, at least 16, and `RT_TIMEK EQU (RT_CYCLES100-7)/6`, the count `RT_TIME` uses (as01 can't compute with an imported symbol, so the hooks do it). |
+| `PLM_SETINT` | Only for programs with INTERRUPT procedures: called at start-up with B = the interrupt number and X = the entry routine; it must make that interrupt go to X. May change A, B, X and CC. Until M4 the numbers are plm09's (0 IRQ, 1 FIRQ, 2 NMI; see [INTERRUPT procedures, ENABLE and DISABLE]). |
+| each `EXTERNAL` | A label with the procedure's PL/M name in upper case. |
+
+A symbol that a program needs and no object or library defines is reported
+by ld01 (`undefined symbol`), and nothing is linked.
+
+`RT_ENTRYS` is in `crtplm.o`'s `.BSS`; a hooks file that sets
+`RT_STACKTOP` to 0 can IMPORT it (under `.BSS`, see below) and return to
+whatever started the program (BASIC or a monitor) with `LDS RT_ENTRYS` /
+`RTS`.
+
+**IMPORT in the right location counter.** ld01 warns when a module
+imports a symbol under another location counter than the one that
+defines it (`RT_CDST is imported under LOC0 in t.o, but defined in LOC4
+in ...`): import the routines and the hooks' `EQU`s under `.TEXT`, and
+`RT_ENTRYS` and `RT_CDST` under `.BSS`. The tests treat any ld01 warning
+as a failure.
 
 ## Calling convention for EXTERNAL procedures
 
-Until M3 the code generator calls EXTERNAL procedures with plm09's 6809
-convention, which the 6801's will resemble (the 6801 has A, B, D, X and S
-but no Y, U or `n,S` addressing):
+This is the hook ABI, plm09's carried over to the 6801; the code
+generator will call EXTERNAL procedures this way from M3 on (at M2 it
+still writes plm09's 6809 calls).
 
 * **Arguments:** each one is pushed as a **16-bit word**, from left to right.
-  BYTE values are zero-extended first.
-* **Where to find them:** on entry, the last argument is at `2,S`, just above
-  the return address, the one before it at `4,S`, and so on. The last
-  argument is **also in D**, so most one-argument hooks never need to touch
-  the stack.
+  BYTE values are zero-extended first. A word is pushed low byte first
+  (`PSHB`, then `PSHA`), so it sits in memory high byte first, as the
+  6801 stores words.
+* **Where to find them:** the 6801 has no `n,S` addressing; after `TSX`
+  (X = S + 1) the return address is at `0,X`, the last argument at `2,X`,
+  the one before it at `4,X`, and so on: the offsets plm09's hooks used
+  from S. The last argument is **also in D**, so most one-argument hooks
+  never need to touch the stack.
 * **Cleanup:** the caller removes the arguments after the call.
 * **Results:** a BYTE result is returned in **B** and an ADDRESS result in
   **D**.
-* **Registers:** a hook may change any register but S (on the 6809, the
-  caller saves Y, the frame pointer of REENTRANT procedures).
+* **Registers:** a hook may change A, B, X and CC. S must come back as it
+  was. (The 6801 has no other registers: REENTRANT frames, which plm09
+  kept in Y, will be reached through the stack in M4.)
+* **Runtime routines:** hooks may call `RT_MUL16` and `RT_DIV16` after an
+  `IMPORT` of them; ld01 links them from `libplm.a`.
+
+Example: a two-argument hook `POKE(ADDR, VALUE)`:
+
+```
+        EXPORT  POKE
+; POKE: PROCEDURE (ADDR, VALUE) EXTERNAL; DECLARE ADDR ADDRESS, VALUE BYTE;
+POKE    TSX
+        LDX     4,X         ; first argument: ADDR
+        STAB    0,X         ; last argument: VALUE, also in D (B = low byte)
+        RTS
+```
+
+## The runtime routines
+
+`libplm.a` has one module per routine, so ld01 links only those the
+program uses. Each keeps S balanced and documents what it changes (the
+6801 has only A, B, X, S and CC, so there is no frame or data pointer to
+preserve):
+
+| Routine | In | Out | Changes |
+|---|---|---|---|
+| `RT_MUL16` | X = left, D = right | D = the low 16 bits of X × D (unsigned) | A, B, CC; X comes back unchanged |
+| `RT_DIV16` | X = dividend, D = divisor | D = quotient, X = remainder (unsigned); dividing by 0 gives `$FFFF` and the dividend | A, B, X, CC |
+| `RT_COPY` | X = source, D = count, the word `RT_CDST` = destination | the bytes copied upwards; X = source + count, `RT_CDST` = destination + count | A, B, X, CC |
+| `RT_TIME` | B = n | after n × 100 µs (n = 0 returns at once) | B, X, CC |
+| `RT_PARITY` | B | B = `$FF` if B has an even number of 1 bits, else 0 | A, B, CC; X is kept |
+
+* **`RT_MUL16`** multiplies with three `MUL`s (the high bytes' product
+  can't reach the low 16 bits), and **`RT_DIV16`** shifts and subtracts
+  16 times; both keep their work on the stack (reached through `TSX`), so
+  an interrupt may use them too. The code generator calls them for every
+  `*`, `/` and `MOD` that isn't BYTE × BYTE (which is an inline `MUL`).
+* **`RT_COPY`** serves MOVE and the start-up copy of INITIAL values to a
+  variable AT a fixed address. The 6801 has one index register, so only
+  the source pointer can be in a register: the caller stores the
+  destination in the word `RT_CDST` (in `.BSS`, imported under `.BSS`)
+  before the call. `RT_COPY` keeps its other pointers in fixed memory too
+  (`RT_CSRC`, `RT_CEND`), so it isn't reentrant: an interrupt procedure
+  that copies while the interrupted code is copying would have to save
+  them (M4 settles this with the interrupt entry code). A count of 0
+  copies nothing, and the pointers may wrap around past `$FFFF`.
+* **`RT_TIME`** is a delay loop: for each unit, `LDX #RT_TIMEK`, then
+  `RT_TIMEK` passes of `DEX` / `BNE` (3 + 3 cycles), then `NOP`, `DECB`,
+  `BNE` (2 + 2 + 3), which is 6 × `RT_TIMEK` + 10 cycles with the MC6801's
+  counts. `RT_TIMEK = (RT_CYCLES100-7)/6` is the nearest whole number to
+  (`RT_CYCLES100` − 10) / 6, so a unit is exactly `RT_CYCLES100` cycles
+  whenever `RT_CYCLES100` − 10 is a multiple of 6, as at 1 MHz
+  (`RT_CYCLES100` = 100, `RT_TIMEK` = 15: 100 cycles), and within 3 cycles
+  otherwise. The call adds 10 cycles (`TSTB`, `BEQ`, `RTS`) besides its
+  `JSR`. The HD6301/6303 runs the same loop in 4 × `RT_TIMEK` + 8 cycles,
+  so a 6303 target will need its own `RT_TIMEK` (M6).
+* **`RT_PARITY`** is the PARITY built-in (the 8080's P flag).
+
+## The hooks provided
+
+Each hooks file implements the same procedures, so a program that uses
+only these will run unchanged on any target:
+
+```
+PUTCH:  PROCEDURE (C) EXTERNAL;    DECLARE C BYTE;    END PUTCH;
+PUTDEC: PROCEDURE (N) EXTERNAL;    DECLARE N ADDRESS; END PUTDEC;
+GETCH:  PROCEDURE BYTE EXTERNAL;                      END GETCH;
+EXIT:   PROCEDURE (CODE) EXTERNAL; DECLARE CODE BYTE; END EXIT;
+```
+
+`PUTDEC` prints a number in decimal followed by a newline. The two hooks
+directories of `runtime/` compared:
+
+| | `sim` | `example` |
+|---|---|---|
+| for | sim6801 with `--io 0xFF00` | real hardware: the 6801's on-chip serial interface (SCI) |
+| `PUTCH` | the I/O block's character output (+0) | SCI, waits until it can send |
+| `GETCH` | standard input (+1); 0 at end of input | SCI, waits for a character |
+| `PUTDEC` | the I/O block's decimal output (+4/+5) | via `RT_DIV16`, ends with CR LF |
+| `EXIT`, end of program | exit status (+2) | stops in a loop |
+| `HALT` | exit status 0 | stops in a loop |
+| `PLM_SETINT` | 0 stores X in the IRQ vector (`$FFF8`), 2 in the NMI vector (`$FFFC`); 1 (the 6809's FIRQ) does nothing | does nothing: use `--vectors` (M4) |
+| `RT_CYCLES100` (`TIME`) | 100: sim6801 counts cycles, taken as a 1 MHz E clock | 123 (1.2288 MHz: a 4.9152 MHz crystal); edit a copy |
+| stack (`RT_STACKTOP`) | `$FF00` (`$FEFF` down, below the I/O block) | `$8000` |
+
+**sim.** sim6801's I/O block (`--io BASE`) has sim6809's layout, and the
+sim hooks put it at `$FF00`, where sim6809 has it, clear of the 6801's
+vectors at `$FFF0`--`$FFFF`. Without `--rom` the whole of sim6801's
+memory is RAM, the vectors included, so `PLM_SETINT` simply stores the
+entry address in the vector, and the I/O block's interrupt lines (+6,
++7) and timer (+8 to +11) then reach it. The 6801 has no FIRQ, so
+interrupt 1 is ignored until M4 gives INTERRUPT the 6801's own numbers.
+
+**example.** The template drives the serial interface that every
+MC6801/6803 and HD6301/6303 has on chip (transmit on port 2 bit 4,
+receive on bit 3), so it needs no device beyond the processor: an
+external UART, such as the MC6850 ACIA plm09's template used, would
+need a board built around it. It sets the SCI up on first use (internal
+clock, E/128: 9600 baud with a 4.9152 MHz crystal), unless something (a
+monitor) has already enabled it, in which case its settings are kept.
+sim6801 doesn't simulate the on-chip peripherals, so the template can't
+run there; the `rt` suite checks that it assembles and links.
+
+## Writing hooks for a new machine
+
+Copy `runtime/example/hooks.s` to a directory of your own, change the
+I/O routines and the `EQU`s (`RT_STACKTOP`, `RT_CYCLES100`, the SCI
+settings), assemble it, and link the object in place of `-lhooks`:
+
+```
+as01 -o hooks.o hooks.s
+ld01 -T0x4000 -Lruntime -o prog.aout -Cplm prog.o hooks.o -lplm
+```
+
+Add any extra routines your programs need as further labels, EXPORT them,
+and declare them in PL/M as `EXTERNAL`. (`ar01` can also make your own
+`libhooks.a` from the object, to use with `-L`.)
+
+## Linking a program at M2
+
+Until M3, plmc01 writes 6809 code, so the runtime can only be linked with
+modules written in 6801 assembly. A main module exports `PLM_MAIN`, and
+calls the runtime and the hooks as compiled code will:
+
+```
+; squares.s: a main module in 6801 assembly, calling a runtime routine
+; and a hook as plmc01's code will
+        .TEXT
+        EXPORT  PLM_MAIN
+        IMPORT  PUTDEC,RT_MUL16
+PLM_MAIN LDD    #1
+LOOP    STD     N
+        LDX     N
+        JSR     RT_MUL16        ; D = X * D = N * N
+        PSHB                    ; PUTDEC(N * N): the argument pushed
+        PSHA                    ; as a word, and in D
+        JSR     PUTDEC
+        INS                     ; the caller removes it
+        INS
+        LDD     N
+        ADDD    #1
+        CPX     #5              ; (RT_MUL16 gave X back: N)
+        BNE     LOOP
+        RTS
+
+        .DATA
+N       FDB     0
+```
+
+```
+$ as01 -o squares.o squares.s
+$ ld01 -T0x0100 -Lruntime -Lruntime/sim -o squares.aout -Cplm squares.o -lhooks -lplm
+$ objcopy01 -O srec squares.aout squares.s19
+$ sim6801 --io 0xFF00 squares.s19
+1
+4
+9
+16
+25
+```
+
+`ld01 -m` shows which modules were linked: `crtplm.o`, `squares.o`, the
+sim hooks and `libplm.a(mul16.o)`, but not the runtime routines the
+program doesn't use:
+
+```
+crt0            +crtplm.o
+squares         +squares.o
+hooks           +libhooks.a(hooks.o)
+mul16           +libplm.a(mul16.o)
+div16           -libplm.a(div16.o)
+copy            -libplm.a(copy.o)
+time            -libplm.a(time.o)
+parity          -libplm.a(parity.o)
+```
 
 ## Modules and linking
 
@@ -1360,7 +1623,7 @@ already checks the rules; the linking itself (with ld01) comes with M4.
 # Generated code
 
 **This chapter describes plm09's 6809 code, which plmc01 still writes at
-M1. It is to be rewritten for the 6801 in M3** (code generation "A": A, B,
+M2. It is to be rewritten for the 6801 in M3** (code generation "A": A, B,
 D and X, the hardware stack with its depth tracked at compile time, and
 data on the stack reached through `TSX` and `n,X`, as the 6801 has no
 `n,S` addressing, no Y or U and no direct page register), **and M4**
@@ -1394,9 +1657,11 @@ L12     FCB     ...                   ; constant lists
         END                           ;   and hook routines used
 ```
 
-* **Startup:** execution starts at `RT_START` in `crtplm.o`, which ld09
-  puts at the `-T` address. It sets the stack (unless `RT_STACKTOP` is 0)
-  and DP = 0, calls `PLM_MAIN`, and jumps to `PLM_EXIT` with status 0.
+* **Startup:** execution starts at `RT_START` in `crtplm.o`, which the
+  linker puts at the `-T` address. It sets the stack (unless `RT_STACKTOP`
+  is 0), calls `PLM_MAIN`, and jumps to `PLM_EXIT` with status 0. (Since
+  M2 `crtplm.o` is the 6801's, for ld01: see [How a program is linked];
+  plm09's also set DP = 0.)
 * **Variables** all go in `.DATA`, after the code of every module, the
   runtime and the hooks: `RT_MAINS` (for a GOTO out of a procedure) and
   the flags `RT_CC` and `RT_RES`, when used, then each variable in
@@ -1421,13 +1686,15 @@ With `--vectors`, the main module ends with the 6809's whole vector table,
 ```
 
 The reset vector is `RT_START`, the IRQ, FIRQ and NMI vectors are the
-entries `RT_INTn` of the INTERRUPT procedures, and the rest are 0. Link
-such a program with the script `runtime/vectors.ld`, which places segment
-15 at `$FFF0` and has ld09 write S-records itself (an a.out file, and so
-objcopy09, would fill the whole gap between the program and `$FFF0`):
+entries `RT_INTn` of the INTERRUPT procedures, and the rest are 0. plm09
+linked such a program with its script `vectors.ld` (still in plm01's
+runtime directory, unused and not installed until M4 redoes it for
+ld01), which places segment 15 at `$FFF0` and has ld09 write S-records
+itself (an a.out file, and so objcopy09, would fill the whole gap between
+the program and `$FFF0`):
 
 ```
-ld09 -T0100 -Sruntime/vectors.ld -Lruntime -Lruntime/sim -o prog.s19 -Cplm prog.o -lhooks -lplm
+ld09 -T0100 -Svectors.ld -L... -o prog.s19 -Cplm prog.o -lhooks -lplm
 ```
 
 `--vectors` is only for the main module. The 6801's table has the same
@@ -1671,26 +1938,41 @@ PROGRAM SUM
 ```
 
 Following a program at run time, with a listing, a link map and a trace
-of the simulator, comes with M2 and M3, as in plm09 (`as01 -l`, `ld01 -M`
-and `sim6801 -t`).
+of the simulator (`as01 -l`, `ld01 -M` and `sim6801 -t`), works for the
+runtime and assembly modules now (see [Linking a program at M2]), and
+for compiled programs from M3 on.
 
 # Testing
 
-`make test` runs the suites that can pass at M1, which need only plmc01,
-python3 and groff (each also has its own target, such as `make err-test`):
+`make test` runs the suites that can pass at M2 (each also has its own
+target, such as `make err-test`):
 
 | Suite | What it checks |
 |---|---|
+| `rt` | the runtime routines and the sim6801 hooks, called from 6801 assembly (`tests/rt/`), assembled by as01, linked by ld01 at `$0100` and run in `sim6801 --io 0xFF00`, with hand-checked results: `RT_MUL16` and `RT_DIV16` against a table of edge cases, `RT_COPY`, `RT_PARITY`, `RT_TIME`'s delay to the cycle (with the I/O block's cycle counter), the hooks used through `crtplm.o` as compiled code will use them, and `PLM_SETINT` with the simulator's interrupts; and the `runtime/example` template must assemble and link. Any as01 or ld01 warning fails a test |
 | `man` | the man page `docs/man/plmc01.1` formats without groff warnings and names every option `plmc01 --help` lists |
 | `lex`, `parse` | `--tokens` and `--ast` output for every number form, every keyword, precedence, dangling `ELSE` and nested procedures, against golden files (4 and 16 programs) |
 | `err` | 203 programs that must fail, each with the expected message and position |
 
-plm09's suites that assemble, link and run programs are kept, with their
-test files, for the milestones that will need them:
+`rt` needs mc6801-tools (as01, ld01, objcopy01) and sim6801, from PATH or
+`AS01=`, `LD01=`, `OBJCOPY01=` and `SIM6801=`; the others need only
+plmc01, python3 and groff:
+
+```
+$ make test
+...
+rt: 5 passed, 0 failed
+man: 1 passed, 0 failed
+lex: 4 passed, 0 failed
+parse: 16 passed, 0 failed
+err: 203 passed, 0 failed
+```
+
+plm09's suites that compile programs are kept, with their test files, for
+the milestones that will need them:
 
 | Suite | Milestone | What it will check |
 |---|---|---|
-| `rt` | M2 | the runtime routines and the sim6801 hooks, called from assembly, with hand-checked results |
 | `run` | M3 | complete programs (`tests/run/`) compiled, assembled, linked and run in sim6801, with their output and exit status compared |
 | `obj` | M4 | programs of several modules (`tests/obj/`), linked together |
 | `fuzz` | M3 | random expression programs (`tests/gen/exprgen.c`) checked against an independent C model of PL/M-80's typing rules |
@@ -1709,6 +1991,8 @@ the outputs in `build/tests/`.
 | `src/parser.c`, `ast.c` | recursive-descent parser, syntax tree, `--ast` |
 | `src/symtab.c`, `sema.c` | scopes, name resolution, types, call checks, recursion detection |
 | `src/codegen.c` | assembly output: plm09's 6809 code generator, to be rewritten for the 6801 in M3 and M4 |
-| `runtime/crt0.s`, `runtime/*.s`, `runtime/sim/`, `runtime/example/` | plm09's 6809 start-up code, runtime routines and hooks, to be rewritten for the 6801 in M2 (not built at M1) |
-| `runtime/vectors.ld` | plm09's ld09 script for `--vectors` programs, to be redone in M4 |
+| `runtime/crt0.s`, `runtime/*.s` | start-up code and runtime routines for as01: `crtplm.o` and `libplm.a` (built by `make`) |
+| `runtime/sim/hooks.s` | the sim6801 hooks (`libhooks.a`, built by `make`) |
+| `runtime/example/hooks.s` | the template for real hardware (the 6801's serial interface) |
+| `vectors.ld` (in the runtime directory) | plm09's ld09 script for `--vectors` programs, unused until M4 redoes it |
 | `tests/` | the test suites (`tests/run_tests.sh`) |

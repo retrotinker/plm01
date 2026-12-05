@@ -1,18 +1,12 @@
 plm01: the milestones still to do (docs/DESIGN.md has the table)
 
-- M2: the runtime for the 6801
-  - rewrite runtime/crt0.s, mul16.s, div16.s, copy.s, time.s, parity.s
-    and runtime/sim/hooks.s (sim6801 --io 0xFF00) for as01; build
-    crtplm.o, libplm.a and libhooks.a with as01/ar01 (Makefile rules)
-  - the rt suite on sim6801, linked by ld01 (tests/rt, run_tests.sh's
-    need_tools: as01, ld01, objcopy01, sim6801)
-  - install the runtime in DATADIR/plm01/runtime; bring back the RPM's
-    documentation patch (tools/rpmdocs.py) and the rpmlintrc filters;
-    BuildRequires/Requires mc6801-tools >= 2.3.0, sim6801 >= 1.0.0;
-    sim6801 and mc6801-tools in CI
-  - runtime/example/hooks.s: an MC6850 ACIA template for the 6801
 - M3: expressions and statements, codegen "A" (hardware stack, stack
   depth tracked at compile time, TSX-based access)
+  - call the M2 runtime: RT_MUL16/RT_DIV16 (X left, D right), RT_COPY
+    for MOVE (store the destination in RT_CDST, IMPORTed under .BSS),
+    RT_TIME, RT_PARITY; hook arguments pushed PSHB/PSHA, popped by the
+    caller (INS INS or PULX); STACKPTR as TSX's S+1 (like the 6809's S)
+  - the INITIAL AT prologue with RT_COPY's new interface
   - the run suite (without REENTRANT) and fuzz on sim6801; make run F=
   - register names for as01 (sema's "is also a 6809 register name")
   - contrib/ on an installed plm01
@@ -20,10 +14,17 @@ plm01: the milestones still to do (docs/DESIGN.md has the table)
   several modules (obj suite, contrib/obj), INTERRUPT procedures with the
   6801's interrupts and vector table (sema's INTERRUPT numbers), and
   --vectors with a new runtime/vectors.ld for ld01
+  - renumber INTERRUPT for the 6801 (IRQ, NMI, the on-chip timer and SCI
+    interrupts) and PLM_SETINT in runtime/sim and runtime/example with it
+    (M2 keeps plm09's 0 IRQ / 2 NMI, ignores 1)
+  - RT_COPY isn't reentrant (RT_CDST, RT_CSRC, RT_CEND in .BSS): save
+    them in interrupt entries that can MOVE, or document the limit
 - M5: MC-10 (with the 16K RAM pack) and Alice targets: ROM vectors,
   .c10 cassette files via objcopy01, a stand-in ROM in sim6801, screen
   tests under XRoar
 - M6: a 6303 code generation option (XGDX, AIM/OIM/EIM/TIM)
+  - RT_TIME's loop takes 4 * RT_TIMEK + 8 cycles on the HD6303 (6K + 10
+    on the 6801): another RT_TIMEK formula, or a 6303 RT_TIME
 - M7: Psion Organiser II target
   (https://www.jaapsch.net/psion/pdffiles/shaw_using.pdf)
   (https://www.jaapsch.net/psion/manxp.htm)
