@@ -1,30 +1,46 @@
-; crtplm.o + the sim hooks (libhooks.a) used the way compiled code uses them (EXTERNAL ABI:
-; arguments pushed as words, last one also in D, caller pops).
+; crtplm.o + the sim hooks (libhooks.a) used the way compiled code uses
+; them (the EXTERNAL ABI: arguments pushed as words, low byte first, the
+; last one also in D; the caller pops them).
 	.TEXT
 	EXPORT	PLM_MAIN
 	IMPORT	PUTCH,PUTDEC,GETCH,EXIT
 PLM_MAIN	LDD	#'H
-	PSHS	D
+	PSHB
+	PSHA
 	JSR	PUTCH
-	LEAS	2,S
+	INS
+	INS
 	LDD	#'I
-	PSHS	D
+	PSHB
+	PSHA
 	JSR	PUTCH
-	LEAS	2,S
+	INS
+	INS
 	LDD	#1234
-	PSHS	D
+	PSHB
+	PSHA
 	JSR	PUTDEC
-	LEAS	2,S
+	INS
+	INS
 	JSR	GETCH		; stdin is empty: 0
-	PSHS	D
+	PSHB
+	PSHA
 	JSR	PUTDEC
-	LEAS	2,S
-	TFR	S,D		; stack is balanced at the top
-	PSHS	D
+	INS
+	INS
+	TSX			; the stack is balanced at the top:
+	PSHX			; S+1 = $FEFE, as STACKPTR on the 6809
+	PULA
+	PULB			; D = X
+	PSHB
+	PSHA
 	JSR	PUTDEC
-	LEAS	2,S
+	INS
+	INS
 	LDD	#7
-	PSHS	D
+	PSHB
+	PSHA
 	JSR	EXIT
-	LEAS	2,S
+	INS
+	INS
 	RTS

@@ -1,6 +1,7 @@
 ; runtime RT_MUL16 / RT_DIV16 against a table of edge cases
 ; (expected values computed by Python when this file was written).
-; Each vector: X, D, X*D, X/D, X MOD D.  Also checks Y and U survive.
+; Each vector: X, D, X*D, X/D, X MOD D.  Also checks that RT_MUL16
+; gives X back unchanged (the left operand), as its interface says.
 	.TEXT
 	EXPORT	MAIN
 	IMPORT	TBEGIN,TEND,REPORT,PUTS,PUTNL,DONE
@@ -12,69 +13,64 @@
 MAIN	LDX	#N_MUL
 	JSR	TBEGIN
 	LDX	#RT_VEC+1
-	LDA	RT_VEC
-	STA	VN
+	LDAA	RT_VEC
+	STAA	VN
 ML	STX	VP
-	LDY	#$1357
-	LDU	#$2468
-	LDD	2,X
-	LDX	,X
+	LDD	2,X		; D = right
+	LDX	0,X		; X = left
 	JSR	RT_MUL16
+	STX	GOTX
 	LDX	VP
-	CMPD	4,X
+	SUBD	4,X
 	BEQ	ML1
 	JSR	REPORT
 	JSR	PUTNL
-ML1	JSR	CHKYU
-	INC	T_NUM
-	LEAX	10,X
-	DEC	VN
+ML1	LDD	GOTX		; X must still be the left operand
+	SUBD	0,X
+	BEQ	ML2
+	JSR	REPORT
+	LDX	#N_X
+	JSR	PUTS
+	LDX	VP
+ML2	INC	T_NUM
+	BSR	NEXT
 	BNE	ML
 	JSR	TEND
 
 	LDX	#N_DIV
 	JSR	TBEGIN
 	LDX	#RT_VEC+1
-	LDA	RT_VEC
-	STA	VN
+	LDAA	RT_VEC
+	STAA	VN
 DL	STX	VP
-	LDY	#$1357
-	LDU	#$2468
 	LDD	2,X
-	LDX	,X
+	LDX	0,X
 	JSR	RT_DIV16
-	PSHS	X
+	STX	GOTX		; the remainder
 	LDX	VP
-	CMPD	6,X
-	PULS	D
+	SUBD	6,X		; the quotient
 	BNE	DL0
-	CMPD	8,X
+	LDD	GOTX
+	SUBD	8,X
 	BEQ	DL1
 DL0	JSR	REPORT
 	JSR	PUTNL
-DL1	JSR	CHKYU
-	INC	T_NUM
-	LEAX	10,X
-	DEC	VN
+DL1	INC	T_NUM
+	BSR	NEXT
 	BNE	DL
 	JSR	TEND
 	JMP	DONE
 
-; report if Y/U were not preserved
-CHKYU	CMPY	#$1357
-	BNE	CHKYU1
-	CMPU	#$2468
-	BEQ	CHKYU2
-CHKYU1	JSR	REPORT
-	PSHS	X
-	LDX	#N_YU
-	JSR	PUTS
-	PULS	X
-CHKYU2	RTS
+; X = VP + 10, the next vector; Z set after the last one
+NEXT	LDX	VP
+	LDAB	#10
+	ABX
+	DEC	VN
+	RTS
 
 N_MUL	.ASCIZ	"RT_MUL16"
 N_DIV	.ASCIZ	"RT_DIV16"
-N_YU	.ASCIZ	" Y/U clobbered"
+N_X	FCC	" X clobbered"
 	FCB	10,0
 ; X D  X*D  X/D  X MOD D (with X/0 = $FFFF rem X)
 RT_VEC	FCB	22
@@ -101,6 +97,8 @@ RT_VEC	FCB	22
 	FDB	$FFFF,$8000,$8000,$0001,$7FFF
 	FDB	$7FFF,$FFFF,$8001,$0000,$7FFF
 
+
 	.BSS
 VP	RMB	2
 VN	RMB	1
+GOTX	RMB	2

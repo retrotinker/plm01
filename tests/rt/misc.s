@@ -1,56 +1,91 @@
 ; runtime RT_COPY, RT_PARITY and RT_TIME (with the sim hooks' RT_TIMEK),
-; each from its own module of libplm.a, which ld09 links only because
+; each from its own module of libplm.a, which ld01 links only because
 ; this test uses it.
 	.TEXT
 	EXPORT	MAIN
 	IMPORT	TBEGIN,TEND,CHKA,CHKD,DONE
 	IMPORT	RT_COPY,RT_PARITY,RT_TIME
+	.BSS
+	IMPORT	RT_CDST		; (imported where copy.s has it)
+	.TEXT
 SIM_CYC	EQU	$FF0C		; cycle counter; reading $FF0C latches it
 
 MAIN	LDX	#N_COPY
 	JSR	TBEGIN
-	LDU	#$2468
+	LDX	#DST		; the destination in RT_CDST, the source in
+	STX	RT_CDST		; X, the count in D
 	LDX	#SRC
-	LDY	#DST
 	LDD	#5
 	JSR	RT_COPY
-	CMPX	#SRC+5		; X and Y end past the bytes
-	BNE	CBAD
-	CMPY	#DST+5
-	BNE	CBAD
-	CMPU	#$2468
-	BNE	CBAD
-	LDA	#1
-	BRA	CEND
-CBAD	CLRA
-CEND	JSR	CHKA
-	FCB	1
+	STX	GOTX
+	LDD	GOTX		; X ends past the source bytes
+	JSR	CHKD
+	FDB	SRC+5
+	LDD	RT_CDST		; and RT_CDST past the destination's
+	JSR	CHKD
+	FDB	DST+5
 	LDD	DST
 	JSR	CHKD
 	FDB	$0102
 	LDD	DST+2
 	JSR	CHKD
 	FDB	$0304
-	LDA	DST+4
+	LDAA	DST+4
 	JSR	CHKA
 	FCB	$05
-	LDA	DST+5		; not copied
+	LDAA	DST+5		; not copied
 	JSR	CHKA
 	FCB	$EE
+	LDX	#DST+5		; a count of 0 copies nothing
+	STX	RT_CDST
+	LDX	#SRC+5
+	LDD	#0
+	JSR	RT_COPY
+	STX	GOTX
+	LDD	GOTX
+	JSR	CHKD
+	FDB	SRC+5
+	LDD	RT_CDST
+	JSR	CHKD
+	FDB	DST+5
+	LDAA	DST+5
+	JSR	CHKA
+	FCB	$EE
+	LDD	#$1234		; a source that wraps around past $FFFF
+	STD	$FFFE		; ($FFFE, $FFFF, then $0000: all RAM in
+	LDAA	#$56		; sim6801)
+	STAA	$00
+	LDX	#DST2
+	STX	RT_CDST
+	LDX	#$FFFE
+	LDD	#3
+	JSR	RT_COPY
+	STX	GOTX
+	LDD	GOTX
+	JSR	CHKD
+	FDB	$0001
+	LDD	DST2
+	JSR	CHKD
+	FDB	$1234
+	LDAA	DST2+2
+	JSR	CHKA
+	FCB	$56
 	JSR	TEND
 
 	LDX	#N_PAR
 	JSR	TBEGIN
 	LDX	#PVEC
-PL	LDB	,X+
-	JSR	RT_PARITY
-	LDA	#1		; 1 if B is right
-	CMPB	,X+
+PL	LDAB	0,X
+	JSR	RT_PARITY	; (preserves X)
+	LDAA	#1		; 1 if B is right
+	CMPB	1,X
 	BEQ	PL1
 	CLRA
 PL1	JSR	CHKA
 	FCB	1
-	CMPX	#PEND
+	INX
+	INX
+	CPX	#PEND
 	BNE	PL
 	JSR	TEND
 
@@ -59,20 +94,30 @@ PL1	JSR	CHKA
 	CLRB			; TIME(0) returns at once
 	BSR	TIMEIT
 	STD	BASE
-	LDB	#3		; each unit: 8 * RT_TIMEK + 8 = 104 cycles
+	LDAB	#1		; each unit: 6 * RT_TIMEK + 10 = 100 cycles
 	BSR	TIMEIT
 	SUBD	BASE
 	JSR	CHKD
-	FDB	312
+	FDB	100
+	LDAB	#3
+	BSR	TIMEIT
+	SUBD	BASE
+	JSR	CHKD
+	FDB	300
+	LDAB	#255
+	BSR	TIMEIT
+	SUBD	BASE
+	JSR	CHKD
+	FDB	25500
 	JSR	TEND
 	JMP	DONE
 
 ; D = the cycles of JSR RT_TIME with B units (low 16 bits)
-TIMEIT	LDA	SIM_CYC
+TIMEIT	LDAA	SIM_CYC
 	LDX	SIM_CYC+2
 	STX	T0
 	JSR	RT_TIME
-	LDA	SIM_CYC
+	LDAA	SIM_CYC
 	LDD	SIM_CYC+2
 	SUBD	T0
 	RTS
@@ -87,5 +132,7 @@ PEND
 
 	.DATA
 DST	FCB	0,0,0,0,0,$EE
+DST2	FCB	0,0,0
 BASE	FDB	0
 T0	FDB	0
+GOTX	FDB	0
