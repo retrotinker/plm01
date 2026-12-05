@@ -13,56 +13,23 @@ PLMC_OBJS := $(PLMC_SRCS:src/%.c=$(BUILD)/src/%.o)
 
 PLMC := $(BUILD)/plmc01
 
-# the tests run programs in sim6809 (https://github.com/retrotinker/sim6809)
-SIM6809   ?= sim6809
-# the runtime libraries are built, and programs assembled and linked, with
-# bcc09's tools (https://github.com/retrotinker/bcc09)
-AS09      ?= as09
-AR09      ?= ar09
-LD09      ?= ld09
-OBJCOPY09 ?= objcopy09
-export SIM6809 AS09 LD09 OBJCOPY09
-
 PREFIX ?= /usr/local
 BINDIR ?= $(PREFIX)/bin
 MANDIR ?= $(PREFIX)/share/man
-DATADIR ?= $(PREFIX)/share
-RUNTIME_DIRS := $(sort $(dir $(wildcard runtime/*/hooks.s)))
-
-# the runtime for ld09, built in place so that -L runtime -L runtime/TARGET
-# finds it in the source tree as in the installed one: crtplm.o (the
-# start-up code, ld09 -Cplm),
-# libplm.a (one module per routine, so ld09 links only those a program
-# uses) and each target's libhooks.a
-RT_MODULES := mul16 div16 copy time parity
-RT_LIB_OBJS := $(RT_MODULES:%=runtime/%.o)
-HOOK_LIBS := $(patsubst %/hooks.s,%/libhooks.a,$(wildcard runtime/*/hooks.s))
-RUNTIME_LIBS := runtime/crtplm.o runtime/libplm.a $(HOOK_LIBS)
 MANPAGES := docs/man/plmc01.1
+
+# M1 (the skeleton): plmc01's front end is plm09's and its code generator
+# still emits plm09's 6809 assembly, until M3 rewrites it for the 6801.
+# runtime/ is still plm09's 6809 runtime, rewritten in M2, which brings
+# back the rules that build it (crtplm.o, libplm.a and each target's
+# libhooks.a, with mc6801-tools' as01 and ar01), its installation in
+# DATADIR/plm01/runtime and the suites that need it.
 
 N ?= 200
 
-.PHONY: all runtime install rpm srpm docs test man-test rt-test lex-test parse-test err-test run-test obj-test fuzz-test run clean
+.PHONY: all install rpm srpm docs test man-test rt-test lex-test parse-test err-test run-test obj-test fuzz-test run clean
 
-all: $(PLMC) runtime
-
-runtime: $(RUNTIME_LIBS)
-
-runtime/crtplm.o: runtime/crt0.s
-	$(AS09) -o $@ $<
-
-runtime/%.o: runtime/%.s
-	$(AS09) -o $@ $<
-
-runtime/libplm.a: $(RT_LIB_OBJS)
-	rm -f $@
-	$(AR09) rc $@ $^
-
-runtime/%/libhooks.a: runtime/%/hooks.o
-	rm -f $@
-	$(AR09) rc $@ $^
-
-.SECONDARY: $(HOOK_LIBS:libhooks.a=hooks.o)
+all: $(PLMC)
 
 $(PLMC): $(PLMC_OBJS)
 	$(CC) $(ALL_CFLAGS) $(LDFLAGS) -o $@ $^
@@ -79,21 +46,13 @@ $(BUILD)/src:
 $(BUILD)/src/main.o: Makefile
 
 # install plmc01 in BINDIR (default $(PREFIX)/bin, PREFIX default
-# /usr/local), its man page in MANDIR/man1 (default
-# $(PREFIX)/share/man) and the runtime in DATADIR/plm01/runtime (default
-# $(PREFIX)/share); DESTDIR prefixes them all for staged installs
+# /usr/local) and its man page in MANDIR/man1 (default
+# $(PREFIX)/share/man); DESTDIR prefixes them both for staged installs.
+# (M2 adds the runtime, in DATADIR/plm01/runtime.)
 install: all
 	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(MANDIR)/man1
 	install -m 755 $(PLMC) $(DESTDIR)$(BINDIR)
 	install -m 644 $(MANPAGES) $(DESTDIR)$(MANDIR)/man1
-	install -d $(DESTDIR)$(DATADIR)/plm01/runtime
-	install -m 644 runtime/*.ld runtime/*.s runtime/crtplm.o \
-		runtime/libplm.a $(DESTDIR)$(DATADIR)/plm01/runtime
-	for d in $(RUNTIME_DIRS); do \
-		install -d $(DESTDIR)$(DATADIR)/plm01/$$d && \
-		install -m 644 $$(ls $$d*.s $$d*.a 2>/dev/null) \
-			$(DESTDIR)$(DATADIR)/plm01/$$d || exit 1; \
-	done
 
 # Fedora RPMs, in build/rpm.  The tarball is the release tag v$(VERSION),
 # the same files as the GitHub archive the spec's Source0 names, or HEAD
@@ -107,32 +66,25 @@ $(TARBALL): .FORCE
 	@echo "plm01-$(VERSION).tar.gz from $(RPMTREE)"
 	git archive --format=tar.gz --prefix=plm01-$(VERSION)/ -o $@ $(RPMTREE)
 
-# the patch plm01.spec applies: the documentation's runtime paths changed to
-# the directory the spec installs it in (make install DATADIR=%{_datadir})
-RPM_DATADIR := $(shell rpm --eval '%{_datadir}' 2>/dev/null)
-RPMDOCS := README.md docs/plmc01.md docs/man/plmc01.1
-DOCPATCH := $(RPMTOP)/SOURCES/plm01-$(VERSION)-datadir.patch
+# (plm09's spec also applied a patch made by tools/rpmdocs.py, pointing the
+# documentation's runtime paths at the installed runtime; plm01 installs
+# no runtime until M2, which brings the patch back.)
 
-$(DOCPATCH): $(TARBALL)
-	rm -rf $(RPMTOP)/docpatch && mkdir -p $(RPMTOP)/docpatch/a $(RPMTOP)/docpatch/b
-	tar -xzf $(TARBALL) -C $(RPMTOP)/docpatch/a --strip-components=1
-	tar -xzf $(TARBALL) -C $(RPMTOP)/docpatch/b --strip-components=1
-	cd $(RPMTOP)/docpatch/b && python3 -I tools/rpmdocs.py $(RPM_DATADIR) $(RPMDOCS)
-	cd $(RPMTOP)/docpatch && { diff -ruN a b > $@; [ $$? -eq 1 ]; }
-	rm -rf $(RPMTOP)/docpatch
-
-rpm: $(TARBALL) $(DOCPATCH)
+rpm: $(TARBALL)
 	rm -rf $(RPMTOP)/RPMS $(RPMTOP)/SRPMS
 	rpmbuild -ba --define "_topdir $(RPMTOP)" plm01.spec
 
-srpm: $(TARBALL) $(DOCPATCH)
+srpm: $(TARBALL)
 	rpmbuild -bs --define "_topdir $(RPMTOP)" plm01.spec
 
 .FORCE:
 
-test: rt-test man-test lex-test parse-test err-test run-test obj-test fuzz-test
+# M1: the suites that need only plmc01, python3 and groff.  rt (M2), run,
+# obj and fuzz (M3) wait for the 6801 runtime and code generator: until
+# then run_tests.sh reports them skipped.
+test: man-test lex-test parse-test err-test
 
-rt-test man-test lex-test parse-test err-test run-test obj-test: all
+man-test lex-test parse-test err-test rt-test run-test obj-test: all
 	tests/run_tests.sh $(@:-test=)
 
 fuzz-test: all
@@ -153,4 +105,3 @@ docs/%.pdf: docs/%.md docs/tex/footnotehyper.sty
 
 clean:
 	rm -rf $(BUILD)
-	rm -f runtime/*.o runtime/*.a runtime/*/*.o runtime/*/*.a

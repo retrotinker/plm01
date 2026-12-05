@@ -1,100 +1,57 @@
 Name:           plm01
 Version:        0.1.0
 Release:        1%{?dist}
-Summary:        PL/M-80 compiler for the Motorola 6809
+Summary:        PL/M-80 compiler for the Motorola 6801 (in development)
 
 License:        MIT
 URL:            https://github.com/retrotinker/plm01
 Source0:        %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
-# made by make rpm with tools/rpmdocs.py: the documentation's runtime paths
-# (-Lruntime ...) changed to %%{_datadir}/plm01/runtime, where this package
-# installs the runtime, and the PDF manual's to plm01-doc's directory
-Patch0:         %{name}-%{version}-datadir.patch
 
 BuildRequires:  gcc
 BuildRequires:  make
-# to rebuild the PDF manuals from the patched Markdown: the TeX packages
-# xelatex reads for them (found with xelatex -recorder; pandoc's template
-# skips some, such as parskip, when they aren't installed)
-BuildRequires:  pandoc-cli
-BuildRequires:  texlive-xetex
-BuildRequires:  texlive-latex
-BuildRequires:  texlive-amsfonts
-BuildRequires:  texlive-amsmath
-BuildRequires:  texlive-bookmark
-BuildRequires:  texlive-booktabs
-BuildRequires:  texlive-etoolbox
-BuildRequires:  texlive-fontspec
-BuildRequires:  texlive-geometry
-BuildRequires:  texlive-hyperref
-BuildRequires:  texlive-iftex
-BuildRequires:  texlive-lm
-BuildRequires:  texlive-lm-math
-BuildRequires:  texlive-microtype
-BuildRequires:  texlive-tools
-BuildRequires:  texlive-unicode-math
-BuildRequires:  texlive-url
-BuildRequires:  texlive-xcolor
-BuildRequires:  texlive-xurl
-# as09 and ar09, for the runtime libraries; ld09 and objcopy09 for %%check
-# (1.0.1: as09 reports an unknown operation, objcopy09 writes OS-9 editions)
-BuildRequires:  bcc09 >= 1.0.1
 # for %%check
-BuildRequires:  sim6809 >= 1.1.0
 BuildRequires:  python3
 BuildRequires:  groff-base
-# plmc01's output is assembled and linked with bcc09's as09 and ld09, and
-# written as S-records, CoCo, FLEX or OS-9 files by its objcopy09
-Requires:       bcc09 >= 1.0.1
-# runs programs built with the runtime/sim hooks (it was part of this
-# package before 0.5.0)
-Recommends:     sim6809
+BuildRequires:  diffutils
 Recommends:     %{name}-doc = %{version}-%{release}
 
 %description
-plm01 is a compiler for PL/M-80, plmc01, that emits Motorola 6809 assembly
-language for bcc09's as09 and ld09, together with the startup code, runtime
-libraries and hooks for several targets (the sim6809 simulator, the Tandy
-Color Computer, OS-9 and NitrOS-9, FLEX 9 and small 6809 boards).
-
-The sim6809 simulator and srec2flex, formerly part of plm01, are now the
-separate sim6809 package.  The PDF manual is in plm01-doc.
+plm01 is a compiler for PL/M-80, plmc01, for the Motorola MC6801/6803 and
+Hitachi HD6301/6303, forked from plm09 (a PL/M-80 compiler for the 6809).
+It is in development: its front end (lexer, parser and semantic checks)
+is complete, but its code generator still writes plm09's 6809 assembly,
+and the 6801 code generator, runtime libraries and targets are to come.
+The PDF manual is in plm01-doc.
 
 %package doc
-Summary:        The plmc01 manual, for the PL/M-80 compiler for the Motorola 6809
+Summary:        The plmc01 manual, for the PL/M-80 compiler for the Motorola 6801
 BuildArch:      noarch
 
 %description doc
 The plmc01 manual (PDF): building and installing plm01, the PL/M-80 it
-compiles and its semantics, the diagnostics, the hooks and each target
-(the sim6809 simulator, the Tandy Color Computer, OS-9 and NitrOS-9, FLEX
-9 and small 6809 boards), modules and linking with bcc09's ld09, the
-generated code, and the tests.
+compiles and its semantics, the diagnostics, and the state of the 6801
+code generator, runtime and targets.
 
 %prep
 %autosetup -p1
-# the patch must name the directory %%install puts the runtime in
-grep -q -- '%{_datadir}/plm01/runtime/sim' docs/man/plmc01.1
 
 %build
 %set_build_flags
 %make_build WERROR=
-# the PDF manuals, from the patched Markdown
-make -B docs
 
 %install
-%make_install PREFIX=%{_prefix} BINDIR=%{_bindir} MANDIR=%{_mandir} DATADIR=%{_datadir} WERROR=
+%make_install PREFIX=%{_prefix} BINDIR=%{_bindir} MANDIR=%{_mandir} WERROR=
 
 %check
-# the suites that need nothing beyond bcc09, sim6809, python3 and groff
-make WERROR= rt-test man-test lex-test parse-test err-test run-test obj-test fuzz-test
+# the suites that run before the 6801 code generator and runtime exist
+# (man, lex, parse and err; the others wait for M2 and M3)
+make WERROR= test
 
 %files
 %license LICENSE
-%doc README.md contrib
+%doc README.md
 %{_bindir}/plmc01
 %{_mandir}/man1/plmc01.1*
-%{_datadir}/%{name}/
 
 %files doc
 %license LICENSE

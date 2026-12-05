@@ -1,23 +1,37 @@
 #!/usr/bin/env bash
-# plm01 test runner.  Programs are assembled and linked by bcc09's as09,
-# ld09 and objcopy09 ($AS09, $LD09, $OBJCOPY09), and run in sim6809
-# ($SIM6809), all from PATH by default.
-#   run_tests.sh rt|man|lex|parse|err|run  run one suite
-#   run_tests.sh obj                       programs of several modules, linked by ld09
-#   run_tests.sh fuzz [N]                  random expression tests
-#   run_tests.sh one FILE.plm              compile, assemble, simulate one program
+# plm01 test runner.
+#   run_tests.sh man|lex|parse|err          run one suite (make test: M1)
+#   run_tests.sh rt|run|obj|fuzz [N]|one FILE.plm
+#                                           skipped until M2/M3 (see below)
+# man, lex, parse and err need only plmc01, python3 and groff.
+#
+# rt, run, obj, fuzz and one are plm09's suites, kept with their test
+# files: they assemble, link and run programs, and so wait for the 6801
+# runtime (M2: rt) and code generator (M3: run, obj, fuzz, one).  Their
+# code below still uses plm09's 6809 tools (bcc09's as09, ld09 and
+# objcopy09, and sim6809), which M2 replaces with mc6801-tools' as01, ld01
+# and objcopy01 and sim6801; need_tools() looks them up only when such a
+# suite runs.
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BUILD=$ROOT/build
 PLMC=$BUILD/plmc01
-SIM=$(command -v "${SIM6809:-sim6809}") || { echo "${SIM6809:-sim6809} not found (https://github.com/retrotinker/sim6809)" >&2; exit 2; }
 OUT=$BUILD/tests
-# bcc09's assembler and linker (https://github.com/retrotinker/bcc09), and
-# the runtime libraries they build (make runtime)
-AS09=$(command -v "${AS09:-as09}") || { echo "${AS09:-as09} not found (https://github.com/retrotinker/bcc09)" >&2; exit 2; }
-LD09=$(command -v "${LD09:-ld09}") || { echo "${LD09:-ld09} not found (https://github.com/retrotinker/bcc09)" >&2; exit 2; }
-OBJCOPY09=$(command -v "${OBJCOPY09:-objcopy09}") || { echo "${OBJCOPY09:-objcopy09} not found (https://github.com/retrotinker/bcc09)" >&2; exit 2; }
+
+# the assembler, linker and simulator, for the suites that run programs
+need_tools() {
+    SIM=$(command -v "${SIM6809:-sim6809}") || { echo "${SIM6809:-sim6809} not found (https://github.com/retrotinker/sim6809)" >&2; exit 2; }
+    AS09=$(command -v "${AS09:-as09}") || { echo "${AS09:-as09} not found (https://github.com/retrotinker/bcc09)" >&2; exit 2; }
+    LD09=$(command -v "${LD09:-ld09}") || { echo "${LD09:-ld09} not found (https://github.com/retrotinker/bcc09)" >&2; exit 2; }
+    OBJCOPY09=$(command -v "${OBJCOPY09:-objcopy09}") || { echo "${OBJCOPY09:-objcopy09} not found (https://github.com/retrotinker/bcc09)" >&2; exit 2; }
+}
+
+# a suite that needs what a later milestone brings: reported and skipped
+not_yet() {    # $1 = suite, $2 = milestone and what it brings
+    echo "$1: not yet: needs $2 (skipped)"
+    exit 0
+}
 
 pass=0
 fail=0
@@ -68,6 +82,7 @@ check_diff() {
 # compared with X.out.
 suite_rt() {
     local f name base objs
+    need_tools
     "$AS09" -o "$OUT/rt-harness.o" "$ROOT/tests/rt/harness.s" >"$OUT/rt-harness.err" 2>&1 ||
         { bad rt/harness "as09 failed"; cat "$OUT/rt-harness.err"; return; }
     for f in "$ROOT"/tests/rt/*.s; do
@@ -152,6 +167,7 @@ build_and_run() {
 
 suite_run() {
     local f name act exp
+    need_tools
     for f in "$ROOT"/tests/run/*.plm; do
         [ -e "$f" ] || continue
         name=run/$(basename "$f" .plm)
@@ -185,6 +201,7 @@ suite_run() {
 # compared with NAME/main.out (+ main.rc, main.in).
 suite_obj() {
     local d name base f m objs
+    need_tools
     for d in "$ROOT"/tests/obj/*/; do
         [ -e "$d/main.plm" ] || continue
         name=obj/$(basename "$d")
@@ -233,6 +250,7 @@ for o in re.findall(r"^ +(-[-a-z0-9]+)", sys.stdin.read(), re.M):
 
 suite_fuzz() {
     local n=${1:-200} gen=$BUILD/exprgen seed act
+    need_tools
     if [ ! -e "$ROOT/tests/gen/exprgen.c" ]; then
         echo "fuzz: no generator yet (skipped)"; exit 0
     fi
@@ -254,18 +272,14 @@ suite_fuzz() {
 }
 
 case ${1:-} in
-    rt)    suite_rt ;;
     lex)   suite_golden lex --tokens tok ;;
     parse) suite_golden parse --ast ast ;;
     err)   suite_err ;;
-    run)   suite_run ;;
-    obj)   suite_obj ;;
-    fuzz)  suite_fuzz "${2:-200}" ;;
     man)   suite_man ;;
-    one)
-        act=$OUT/one.stdout
-        build_and_run "$2" "$act" /dev/stdin || exit 1
-        cat "$act"; exit 0 ;;
+    # M2 enables rt (need_tools; suite_rt), M3 run, obj, fuzz and one
+    rt)    not_yet rt "the 6801 runtime (M2)" ;;
+    run|obj|fuzz) not_yet "$1" "the 6801 code generator (M3)" ;;
+    one)   echo "one: not yet: needs the 6801 code generator (M3)" >&2; exit 2 ;;
     *) echo "usage: $0 rt|man|lex|parse|err|run|obj|fuzz [N]|one FILE" >&2; exit 2 ;;
 esac
 
