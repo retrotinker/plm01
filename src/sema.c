@@ -33,8 +33,31 @@ Proc *sema_interrupt[INTERRUPTS];
 int sema_main;      /* the main module (outer level has statements) */
 Vec sema_public_procs;
 
-static const char *const register_names[] = {
-    "A", "B", "D", "X", "Y", "U", "S", "PC", "CC", "DP", "PCR",
+/* Names as01 reserves, which an exact name in the assembly (EXTERNAL and
+   PUBLIC procedures and labels) can't be: the 6801's registers, then
+   as01's instructions (HD6301 ones too) and directives that a PL/M name
+   could spell (from as01's keywords.c, mc6801-tools 2.3.0) */
+static const char *const register_names[] = { "A", "B", "D", "X" };
+static const char *const as01_words[] = {
+    "ABA", "ABX", "ADCA", "ADCB", "ADDA", "ADDB", "ADDD", "AIM", "ANDA", "ANDB",
+    "ASL", "ASLA", "ASLB", "ASLD", "ASR", "ASRA", "ASRB", "BCC", "BCS", "BEQ",
+    "BGE", "BGT", "BHI", "BHS", "BITA", "BITB", "BLE", "BLO", "BLOCK", "BLS",
+    "BLT", "BMI", "BNE", "BPL", "BRA", "BRN", "BSR", "BVC", "BVS", "CBA", "CLC",
+    "CLI", "CLR", "CLRA", "CLRB", "CLV", "CMPA", "CMPB", "CMPX", "COM", "COMA",
+    "COMB", "COMM", "CPU", "CPX", "DAA", "DB", "DD", "DEC", "DECA", "DECB", "DES",
+    "DEX", "DPAGE", "DW", "EIM", "ELSE", "ELSEIF", "ELSEIFC", "END", "ENDB",
+    "ENDIF", "ENTRY", "EORA", "EORB", "EQU", "EXPORT", "EXTERN", "EXTRN", "FAIL",
+    "FCB", "FCC", "FDB", "GET", "IDENT", "IF", "IFC", "IMPORT", "INC", "INCA",
+    "INCB", "INCLUDE", "INS", "INX", "JMP", "JSR", "LBCC", "LBCS", "LBEQ", "LBGE",
+    "LBGT", "LBHI", "LBHS", "LBLE", "LBLO", "LBLS", "LBLT", "LBMI", "LBNE",
+    "LBPL", "LBRA", "LBSR", "LBVC", "LBVS", "LCOMM", "LDAA", "LDAB", "LDD", "LDS",
+    "LDX", "LOC", "LSL", "LSLA", "LSLB", "LSLD", "LSR", "LSRA", "LSRB", "LSRD",
+    "MACRO", "MUL", "NEG", "NEGA", "NEGB", "NOP", "OIM", "ORAA", "ORAB",
+    "ORG", "PSHA", "PSHB", "PSHX", "PUBLIC", "PULA", "PULB", "PULX", "RMB", "ROL",
+    "ROLA", "ROLB", "ROR", "RORA", "RORB", "RTI", "RTS", "SBA", "SBCA", "SBCB",
+    "SEC", "SEI", "SET", "SEV", "SLP", "STAA", "STAB", "STD", "STS", "STX", "SUBA",
+    "SUBB", "SUBD", "SWI", "TAB", "TAP", "TBA", "TIM", "TPA", "TST", "TSTA",
+    "TSTB", "TSX", "TXS", "WAI", "XGDX",
 };
 
 static void check_block(Block *b, Scope *scope);
@@ -648,12 +671,16 @@ static void declare_var(VarDecl *v, Scope *scope)
         vec_push(&sema_vars, sym);
 }
 
-static int is_register_name(const char *name)
+/* what as01 would take an exact name for, or NULL if it can be a label */
+static const char *as01_reserved(const char *name)
 {
     for (size_t i = 0; i < sizeof register_names / sizeof *register_names; i++)
         if (!strcmp(name, register_names[i]))
-            return 1;
-    return 0;
+            return "a 6801 register name";
+    for (size_t i = 0; i < sizeof as01_words / sizeof *as01_words; i++)
+        if (!strcmp(name, as01_words[i]))
+            return "an as01 instruction or directive name";
+    return NULL;
 }
 
 /* REENTRANT: lay out the stack frame once the body has been checked.
@@ -747,8 +774,8 @@ static void declare_proc(Proc *p, Scope *scope)
         if (scope->id != 0)
             error_at(p->public_loc, "a PUBLIC procedure must be declared at the outer level "
                      "of the module");
-        if (is_register_name(p->name))
-            error_at(p->loc, "PUBLIC name %s is also a 6809 register name", p->name);
+        if (as01_reserved(p->name))
+            error_at(p->loc, "PUBLIC name %s is also %s", p->name, as01_reserved(p->name));
         vec_push(&sema_public_procs, p);
     }
     if (scope->proc && scope->proc->reentrant)
@@ -764,8 +791,8 @@ static void declare_proc(Proc *p, Scope *scope)
     p->sym = sym;
     vec_push(&sema_procs, p);
     if (p->external) {
-        if (is_register_name(p->name))
-            error_at(p->loc, "EXTERNAL name %s is also a 6809 register name", p->name);
+        if (as01_reserved(p->name))
+            error_at(p->loc, "EXTERNAL name %s is also %s", p->name, as01_reserved(p->name));
         free(sym->asm_name);
         sym->asm_name = xstrdup(p->name);
     }
@@ -872,9 +899,9 @@ static void declare_label(Decl *d, Scope *scope)
     v->sym = sym;
     if (d->attr == LBL_PLAIN)
         return;
-    if (is_register_name(v->name))
-        error_at(v->loc, "%s name %s is also a 6809 register name",
-                 d->attr == LBL_PUBLIC ? "PUBLIC" : "EXTERNAL", v->name);
+    if (as01_reserved(v->name))
+        error_at(v->loc, "%s name %s is also %s",
+                 d->attr == LBL_PUBLIC ? "PUBLIC" : "EXTERNAL", v->name, as01_reserved(v->name));
     if (d->attr == LBL_EXTERNAL) {
         free(sym->asm_name);
         sym->asm_name = xstrdup(v->name);
@@ -1114,7 +1141,7 @@ void sema_program(Program *prog)
        STACKPTR: the S register */
     Scope *pre = scope_new(NULL, NULL);
     pre->id = -1;
-    /* (__end: where ld09 puts the end of the program's data) */
+    /* (__end: where ld01 puts the end of the program's data) */
     predeclare(pre, "MEMORY", PRE_MEMORY, TY_BYTE, 1, "__end");
     predeclare(pre, "STACKPTR", PRE_STACKPTR, TY_ADDRESS, 0, "RT_STACKPTR");
     Scope *global = scope_new(pre, NULL);
