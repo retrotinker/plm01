@@ -1,5 +1,5 @@
 Name:           plm01
-Version:        0.5.0
+Version:        0.6.0
 Release:        1%{?dist}
 Summary:        PL/M-80 compiler for the Motorola 6801 (in development)
 
@@ -63,8 +63,10 @@ hooks are linked with the programs by ld01, with an ld01 script for
 programs that carry the 6801's vector table.  There are hooks for the
 sim6801 simulator, and for the Tandy MC-10 (with the 16K RAM pack) and
 the Matra & Hachette Alice under Micro Color BASIC, whose programs
-objcopy01 writes as cassette files.  More targets are to come.  The PDF
-manual is in plm01-doc.
+objcopy01 writes as cassette files.  An option makes it write code for
+the Hitachi HD6301/6303 that uses that processor's own instructions
+(XGDX, AIM, OIM, EIM, TIM).  More targets are to come.  The PDF manual is
+in plm01-doc.
 
 %package doc
 Summary:        The plmc01 manual, for the PL/M-80 compiler for the Motorola 6801
@@ -93,7 +95,8 @@ make -B docs
 %check
 # the suites that need nothing beyond mc6801-tools, sim6801, python3 and
 # groff: all but xroar-mc10 and xroar-alice (XRoar and the machines' ROMs)
-make WERROR= rt-test man-test lex-test parse-test err-test run-test obj-test mc10-test fuzz-test
+make WERROR= rt-test man-test lex-test parse-test err-test run-test obj-test mc10-test fuzz-test \
+    run6303-test obj6303-test fuzz6303-test
 
 %files
 %license LICENSE
@@ -107,6 +110,15 @@ make WERROR= rt-test man-test lex-test parse-test err-test run-test obj-test mc1
 %doc docs/plmc01.pdf
 
 %changelog
+* Sun Dec 06 2026 John W. Linville <linville@tuxdriver.com> - 0.6.0-1
+- Milestone M6: plmc01 --cpu 6303 (or 6301) writes code for the Hitachi
+  HD6301/6303, with its CPU directive for as01: XGDX where D and X trade
+  values, AIM/OIM/EIM for a variable ANDed, ORed or XORed with a
+  constant, TIM for IF/WHILE tests of a variable ANDed with a constant;
+  the default (6801, 6803) output is unchanged
+- %%check runs the run6303, obj6303 and fuzz6303 suites (in sim6801
+  -c 6303)
+
 * Sun Dec 06 2026 John W. Linville <linville@tuxdriver.com> - 0.5.0-1
 - Milestone M5: hooks for the Tandy MC-10 with the 16K RAM pack and the
   Matra & Hachette Alice (runtime/mc10, one library for both ROMs) on
