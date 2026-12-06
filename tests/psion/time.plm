@@ -1,0 +1,32 @@
+/* TIME on a real (emulated) XP, run only under MAME: the HD6303X's
+   free-running counter (at $09, reading the high byte latches the low)
+   counts E cycles, but the operating system's keyboard interrupt resets
+   it every 50 ms, so interrupts are disabled meanwhile (the clock's NMI,
+   once a second, can't be).  Two readings in a row are T1 - T0 cycles
+   apart (STD extended, LDD direct); TIME(100) adds LDAB, JSR and
+   RT_TIME's 100 units of 90 cycles (RT_CYCLES100 92: RT_TIMEK 15,
+   5 * 15 + 15) and its overhead, as the HD6301's data sheet counts them. */
+TIMING: DO;
+PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
+PUTCH: PROCEDURE (C) EXTERNAL; DECLARE C BYTE; END PUTCH;
+CLS: PROCEDURE EXTERNAL; END CLS;
+DECLARE FRC ADDRESS AT (9);
+DECLARE (T0, T1, T2) ADDRESS;
+
+/* N in decimal without a newline, so that the display doesn't scroll */
+NUMBER: PROCEDURE (N) REENTRANT;
+    DECLARE N ADDRESS;
+    IF N >= 10 THEN CALL NUMBER(N / 10);
+    CALL PUTCH('0' + LOW(N MOD 10));
+END NUMBER;
+
+CALL CLS;
+DISABLE;
+T0 = FRC;
+T1 = FRC;
+CALL TIME(100);
+T2 = FRC;
+ENABLE;
+CALL PUTDEC(T1 - T0);
+CALL NUMBER(T2 - T1);
+END TIMING;

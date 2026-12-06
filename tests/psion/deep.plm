@@ -1,0 +1,31 @@
+/* PLMOB3ARGS: -s 1024 -m 64 */
+/* plmob3 -s: a stack of the program's own, here 1024 bytes, for a
+   recursion deeper than the operating system's stack allows (about 200
+   bytes are free there); STACKPTR is in it, above the program and its
+   64 bytes for MEMORY (plmob3 -m), which it fills and checks.  Then
+   EXIT(5). */
+DEEP: DO;
+PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
+PUTCH: PROCEDURE (C) EXTERNAL; DECLARE C BYTE; END PUTCH;
+EXIT: PROCEDURE (CODE) EXTERNAL; DECLARE CODE BYTE; END EXIT;
+DECLARE (I, BAD) BYTE, TOP ADDRESS;
+
+SUM: PROCEDURE (N) ADDRESS REENTRANT;
+    DECLARE N ADDRESS;
+    IF N = 0 THEN RETURN 0;
+    RETURN N + SUM(N - 1);
+END SUM;
+
+DO I = 0 TO 63;
+    MEMORY(I) = I;
+END;
+TOP = STACKPTR;
+CALL PUTDEC(SUM(100));              /* 5050: 100 frames of 6 bytes */
+DO I = 0 TO 63;
+    IF MEMORY(I) <> I THEN BAD = BAD + 1;
+END;
+/* the stack: from 64 bytes above MEMORY up to 1024 bytes further */
+IF TOP > .MEMORY + 64 AND TOP < .MEMORY + 64 + 1024 THEN CALL PUTCH('S');
+IF BAD = 0 THEN CALL PUTCH('M');
+CALL EXIT(5);
+END DEEP;

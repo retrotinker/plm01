@@ -4,14 +4,18 @@
 #   run_tests.sh run6303|obj6303|fuzz6303 [N]  run, obj or fuzz with
 #                       plmc01 --cpu 6303, in sim6801 -c 6303
 #   run_tests.sh xroar-mc10|xroar-alice      the mc10 programs under XRoar
+#   run_tests.sh psion                      the Psion hooks and plmob3 in sim6801
+#   run_tests.sh mame-psionxp               the psion programs under MAME
 #   run_tests.sh fuzz [N]                   N random programs (default 200)
 #   run_tests.sh one FILE.plm               compile, run, print the output
 # man, lex, parse and err need only plmc01, python3 and groff.  rt, run,
-# obj, mc10, fuzz and one assemble with mc6801-tools' as01, link with ld01
-# and objcopy01 and run in sim6801 (--io 0xFF00): need_tools() looks them
-# up (on PATH, or AS01=, LD01=, OBJCOPY01=, SIM6801=) only when such a
-# suite runs.  xroar-mc10 and xroar-alice also need XRoar and the
-# machine's ROM ($MC10_ROM, $ALICE_ROM), and skip themselves without.
+# obj, mc10, psion, fuzz and one assemble with mc6801-tools' as01, link
+# with ld01 and objcopy01 and run in sim6801 (--io 0xFF00): need_tools()
+# looks them up (on PATH, or AS01=, LD01=, OBJCOPY01=, SIM6801=) only when
+# such a suite runs.  xroar-mc10 and xroar-alice also need XRoar and the
+# machine's ROM ($MC10_ROM, $ALICE_ROM), and mame-psionxp MAME and the
+# Psion Organiser II XP's ROM set ($PSION_ROMS); they skip themselves
+# without.
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -404,11 +408,186 @@ with zipfile.ZipFile(sys.argv[1]) as z:
     xroar_run "xroar-$machine/obj" "$base.c10" "" "$d/main.screen"
 }
 
+# The Psion Organiser II XP hooks (runtime/psion) and plmob3 in sim6801
+# (-c 6303), against tests/psion/fakeos.s, a stand-in for the XP's
+# operating system and OPL: it runs the procedure's Q code from where
+# tests/psion/ob3tool.py's S-records put it, as OPL would (RTA_PC at the
+# QCO_RUN_ASSEM, JSR to the stub), provides DP$EMIT and KB$GETK through
+# SWI and the RAM interrupt vectors, interrupts the program with NMI
+# (the clock) every 741 instructions, and checks the stack pointer, the
+# RAM vectors, the interrupt mask and the stub's B and carry when the
+# machine code returns (exit statuses 99, 98, 97, 94); the procedure's
+# RETURN gives the exit status.  Each program is compiled with --cpu
+# 6303, linked with runtime/psion/psion.ld at 0 and $0101, made an OB3
+# file and an OPK image by plmob3 (-m 256, so MEMORY has room), checked
+# by ob3tool.py against the documented formats and the two links, and
+# run twice, at $2F01 and, with its own stack (plmob3 -s 2048), at $4A6E,
+# so that the relocation is exercised: tests/psion/X.plm with X.out (the
+# output as DP$EMIT gets it: PUTCH sends LF as CR LF, CLS is FF; + X.in,
+# X.rc; a "PLMOB3ARGS: ..." line gives plmob3 more options); then the
+# run programs that need no options (no PLMCARGS, LDARGS or SIMARGS),
+# no input (GETCH waits for a key) and have no "NOT-PSION:" line, with
+# X.out's LF made CR LF; then the obj programs.
+psion_link() {  # $1 = base (writes $1.lo, $1.hi), then the objects
+    local base=$1 t
+    shift
+    for t in lo:0 hi:0x0101; do
+        "$LD01" -T"${t#*:}" -S"$ROOT/runtime/psion/psion.ld" -L"$ROOT/runtime" -L"$ROOT/runtime/psion" \
+            -o "$base.${t%:*}" -Cplm "$@" -lhooks -lplm >"$base.${t%:*}.err" 2>&1 &&
+            [ ! -s "$base.${t%:*}.err" ] || { cat "$base.${t%:*}.err"; return 1; }
+    done
+}
+
+# plmob3 $base.lo $base.hi into $base.OB3 and $base.OPK (procedure T),
+# with more plmob3 options after $1, then ob3tool.py's checks
+psion_ob3() {
+    local base=$1
+    shift
+    "$BUILD/plmob3" -n T -o "$base.OB3" --opk "$base.OPK" "$@" "$base.lo" "$base.hi" \
+        >"$base.ob3.err" 2>&1 || { cat "$base.ob3.err"; return 1; }
+    python3 -I "$ROOT/tests/psion/ob3tool.py" check "$base.OB3" "$base.lo" "$base.hi" "$@" "$base.OPK" T \
+        >"$base.check" 2>&1 || { cat "$base.check"; return 1; }
+}
+
+psion_run() {   # $1 = name, $2 = OB3 file, $3 = address (hex), $4 = input, $5 = expected output, $6 = rc
+    local base=${2%.OB3}-$3
+    python3 -I "$ROOT/tests/psion/ob3tool.py" srec "$2" "$3" >"$base.s19" ||
+        { bad "$1" "ob3tool.py srec failed"; return; }
+    "$LD01" -S"$ROOT/tests/psion/fakeos.ld" -A PROC="0x$3" -o "$base.os.s19" "$OUT/psion-fakeos.o" \
+        >"$base.os.err" 2>&1 && [ ! -s "$base.os.err" ] ||
+        { bad "$1" "the fake OS's link failed"; cat "$base.os.err"; return; }
+    "$SIM" "${SIMIO[@]}" --rom 0x8000 "$base.s19" "$base.os.s19" <"$4" >"$base.stdout" 2>"$base.sim.err"
+    echo "rc=$?" >>"$base.stdout"
+    { cat "$5"; echo "rc=$6"; } >"$base.expected"
+    check_diff "$1" "$base.stdout" "$base.expected" && ok
+}
+
+# build ($1 = name, $2 = base, $3 = plmob3 options, then the sources),
+# then run at both addresses: $4.. after the sources are input, expected
+# output, rc (as psion_run's $4-$6)
+psion_test() {
+    local name=$1 base=$2 opts=$3 f objs=() m
+    shift 3
+    local srcs=()
+    while [ "$1" != -- ]; do srcs+=("$1"); shift; done
+    shift
+    for f in "${srcs[@]}"; do
+        m=$base-$(basename "$f" .plm)
+        [ ${#srcs[@]} -eq 1 ] && m=$base
+        compile_plm "$f" "$m" || { bad "$name" "build failed on $(basename "$f")"; return; }
+        objs+=("$m.o")
+    done
+    psion_link "$base" "${objs[@]}" || { bad "$name" "link failed"; return; }
+    # shellcheck disable=SC2086
+    psion_ob3 "$base" -m 256 $opts || { bad "$name" "plmob3 or its check failed"; return; }
+    ok
+    psion_run "$name" "$base.OB3" 2F01 "$@"
+    cp "$base.lo" "$base-s.lo" && cp "$base.hi" "$base-s.hi"
+    # shellcheck disable=SC2086
+    psion_ob3 "$base-s" -m 256 -s 2048 $opts || { bad "$name (-s 2048)" "plmob3 or its check failed"; return; }
+    psion_run "$name (-s 2048)" "$base-s.OB3" 4A6E "$@"
+}
+
+suite_psion() {
+    local f name base in opts d
+    cpu_6303
+    need_tools
+    "$AS01" -o "$OUT/psion-fakeos.o" "$ROOT/tests/psion/fakeos.s" >"$OUT/psion-fakeos.err" 2>&1 &&
+        [ ! -s "$OUT/psion-fakeos.err" ] || { bad psion/fakeos "as01 failed"; cat "$OUT/psion-fakeos.err"; return; }
+    for f in "$ROOT"/tests/psion/*.plm; do
+        [ -e "${f%.plm}.out" ] || continue          # MAME only
+        name=psion/$(basename "$f" .plm)
+        base=$OUT/psion-$(basename "$f" .plm)
+        in=${f%.plm}.in; [ -e "$in" ] || in=/dev/null
+        opts=$(sed -n '1,3s/^\/\* PLMOB3ARGS: \(.*\) \*\/$/\1/p' "$f")
+        psion_test "$name" "$base" "$opts" "$f" -- "$in" "${f%.plm}.out" \
+            "$(cat "${f%.plm}.rc" 2>/dev/null || echo 0)"
+    done
+    for f in "$ROOT"/tests/run/*.plm; do
+        sed -n '1,3p' "$f" | grep -qE '^/\* (PLMCARGS|LDARGS|SIMARGS): ' && continue
+        grep -q 'NOT-PSION:' "$f" && continue
+        [ -e "${f%.plm}.in" ] && continue
+        name=psion/run-$(basename "$f" .plm)
+        base=$OUT/psion-run-$(basename "$f" .plm)
+        python3 -I -c 'import sys; d=open(sys.argv[1],"rb").read(); open(sys.argv[2],"wb").write(d.replace(b"\n", b"\r\n"))' \
+            "${f%.plm}.out" "$base.crlf"
+        psion_test "$name" "$base" "" "$f" -- /dev/null "$base.crlf" \
+            "$(cat "${f%.plm}.rc" 2>/dev/null || echo 0)"
+    done
+    for d in "$ROOT"/tests/obj/*/; do
+        [ -e "$d/main.plm" ] || continue
+        name=psion/obj-$(basename "$d")
+        base=$OUT/psion-obj-$(basename "$d")
+        python3 -I -c 'import sys; d=open(sys.argv[1],"rb").read(); open(sys.argv[2],"wb").write(d.replace(b"\n", b"\r\n"))' \
+            "$d/main.out" "$base.crlf"
+        psion_test "$name" "$base" "" "$d"*.plm -- \
+            "$( [ -e "$d/main.in" ] && echo "$d/main.in" || echo /dev/null)" "$base.crlf" \
+            "$(cat "$d/main.rc" 2>/dev/null || echo 0)"
+    done
+}
+
+# The tests/psion programs with an X.screen file on an emulated Psion
+# Organiser II XP: MAME's psionxp, with its ROM set from $PSION_ROMS (a
+# directory holding MAME's psionxp.zip and its parent psioncm.zip;
+# default /usr/share/mame/roms).  Each program is made procedure X by
+# plmob3 -w (waiting for a key at the end), on an OPK datapak image in
+# slot B (MAME's -dpak1), with any options from a "PLMOB3ARGS: ..."
+# line; tests/psion/psionxp.lua types C, EXE (the
+# calculator), X:, EXE, which runs the procedure from B:, then X.keys,
+# prints the display once the program waits, types a space for its GET,
+# and prints the display again, where the calculator shows the
+# procedure's result, the exit status: X.screen holds the four lines.
+# MAME runs without throttling, sound or video, and with its own
+# configuration directories in build/tests (skip_warnings, so that the
+# warning about the LCD controller's ROM doesn't wait for a key).
+# Skipped when mame or the ROM set is missing.
+suite_mame_psionxp() {
+    local roms=${PSION_ROMS:-/usr/share/mame/roms} f name base keys up home opts
+    command -v mame >/dev/null || { echo "mame-psionxp: mame not found (skipped)"; exit 0; }
+    home=$OUT/mame-home
+    rm -rf "$home"
+    mkdir -p "$home/ini"
+    echo "skip_warnings 1" >"$home/ini/ui.ini"
+    mame_psionxp() {
+        XDG_CONFIG_HOME=$home XDG_DATA_HOME=$home XDG_STATE_HOME=$home \
+            timeout 300 mame psionxp -rompath "$roms" -inipath "$home/ini" -homepath "$home" \
+            -cfg_directory "$home/cfg" -nvram_directory "$home/nvram" \
+            -snapshot_directory "$home/snap" -state_directory "$home/sta" \
+            -diff_directory "$home/diff" -comment_directory "$home/comments" \
+            -skip_gameinfo -noplugins "$@"
+    }
+    mame_psionxp -verifyroms >/dev/null 2>&1 ||
+        { echo "mame-psionxp: no psionxp ROM set in $roms (set PSION_ROMS; skipped)"; exit 0; }
+    cpu_6303
+    need_tools
+    for f in "$ROOT"/tests/psion/*.plm; do
+        [ -e "${f%.plm}.screen" ] || continue
+        name=mame-psionxp/$(basename "$f" .plm)
+        base=$OUT/mame-psionxp-$(basename "$f" .plm)
+        up=$(basename "$f" .plm | tr '[:lower:]' '[:upper:]')
+        opts=$(sed -n '1,3s/^\/\* PLMOB3ARGS: \(.*\) \*\/$/\1/p' "$f")
+        # shellcheck disable=SC2086
+        if ! compile_plm "$f" "$base" || ! psion_link "$base" "$base.o" ||
+           ! "$BUILD/plmob3" -w $opts -n "$up" -o "$base.OB3" --opk "$base.OPK" "$base.lo" "$base.hi" \
+                >"$base.ob3.err" 2>&1; then
+            bad "$name" "build failed"; cat "$base.ob3.err" 2>/dev/null; continue
+        fi
+        keys=$(cat "${f%.plm}.keys" 2>/dev/null)
+        rm -rf "$home/nvram"
+        PSION_KEYS=$(printf 'C\n%s:\n%s| |' "$up" "$keys") PSION_WAIT=150 \
+            mame_psionxp -video none -sound none -nothrottle -seconds_to_run 600 \
+            -dpak1 "$base.OPK" -autoboot_script "$ROOT/tests/psion/psionxp.lua" \
+            >"$base.mame" 2>&1
+        grep -v -e 'NEEDS REDUMP' -e 'might not run correctly' -e '^Average speed' "$base.mame" >"$base.screen"
+        check_diff "$name" "$base.screen" "${f%.plm}.screen" && ok
+    done
+}
+
 # The man pages in docs/man: each must format without groff warnings, and
 # must mention every option its program's --help lists.
 suite_man() {
     local p o warn missing
-    for p in plmc01; do
+    for p in plmc01 plmob3; do
         if [ ! -e "$ROOT/docs/man/$p.1" ]; then bad "man/$p" "no docs/man/$p.1"; continue; fi
         warn=$(groff -man -ww -z "$ROOT/docs/man/$p.1" 2>&1)
         [ -n "$warn" ] && { bad "man/$p" "groff warnings"; echo "$warn"; continue; }
@@ -463,6 +642,8 @@ case ${1:-} in
     obj6303)  cpu_6303; suite_obj ;;
     fuzz6303) cpu_6303; suite_fuzz "${2:-200}" "${3:-1}" ;;
     mc10)  suite_mc10 ;;
+    psion) suite_psion ;;
+    mame-psionxp) suite_mame_psionxp ;;
     xroar-mc10)  suite_xroar mc10 ;;
     xroar-alice) suite_xroar alice ;;
     one)
@@ -471,7 +652,7 @@ case ${1:-} in
         act=$OUT/one.stdout
         build_and_run "$2" "$act" /dev/stdin || exit 1
         cat "$act"; exit 0 ;;
-    *) echo "usage: $0 rt|man|lex|parse|err|run|obj|mc10|xroar-mc10|xroar-alice|fuzz [N [FIRST]]|run6303|obj6303|fuzz6303 [N [FIRST]]|one FILE" >&2; exit 2 ;;
+    *) echo "usage: $0 rt|man|lex|parse|err|run|obj|mc10|xroar-mc10|xroar-alice|psion|mame-psionxp|fuzz [N [FIRST]]|run6303|obj6303|fuzz6303 [N [FIRST]]|one FILE" >&2; exit 2 ;;
 esac
 
 if [ $((pass + fail)) -eq 0 ] && [ "$1" != fuzz ] && [ "$1" != fuzz6303 ]; then

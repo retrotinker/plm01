@@ -1,0 +1,35 @@
+/* INTERRUPT 4 (IRQ1) through the XP's RAM vector BTA_1IQ ($2050), raised
+   by sim6801's I/O block (in tests/psion/fakeos.s's machine); INTERRUPT 2
+   (OCI, the operating system's keyboard interrupt) is left alone: its
+   procedure is never installed.  The program ends with interrupts
+   disabled: PLM_EXIT puts BTA_1IQ back and returns with them enabled,
+   which the fake operating system checks.  Expected values in comments. */
+INTS: DO;
+PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
+DECLARE INTSET BYTE AT (0FF06H);    /* write: assert lines */
+DECLARE INTCLR BYTE AT (0FF07H);    /* write: release lines */
+DECLARE BTA$1IQ ADDRESS AT (2050H), BTA$OCI ADDRESS AT (204CH);
+DECLARE (OLD, OLDOCI) ADDRESS, (TICKS, KEYS) BYTE;
+
+TICK: PROCEDURE INTERRUPT 4;
+    INTCLR = 1;                     /* acknowledge: release the line */
+    TICKS = TICKS + 1;
+END TICK;
+
+KEY: PROCEDURE INTERRUPT 2;
+    KEYS = KEYS + 1;
+END KEY;
+
+CALL PUTDEC(BTA$1IQ = .TICK);       /* 0: the vector goes to RT_INT4 */
+CALL PUTDEC(BTA$OCI = .KEY);        /* 0 */
+INTSET = 1;                         /* IRQ */
+INTSET = 1;
+CALL PUTDEC(TICKS);                 /* 2 */
+DISABLE;
+INTSET = 1;
+CALL PUTDEC(TICKS);                 /* 2: masked */
+ENABLE;
+CALL PUTDEC(TICKS);                 /* 3 */
+CALL PUTDEC(KEYS);                  /* 0 */
+DISABLE;
+END INTS;

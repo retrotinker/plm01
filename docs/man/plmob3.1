@@ -1,0 +1,192 @@
+.TH PLMOB3 1 2026-12-06 plm01 "plm01 Manual"
+.SH NAME
+plmob3 \- make a PL/M program an OPL procedure for the Psion Organiser II XP
+.SH SYNOPSIS
+.B plmob3
+.RB [ \-o
+.IR file.OB3 ]
+.RB [ \-n
+.IR name ]
+.RB [ \-m
+.IR bytes ]
+.RB [ \-s
+.IR bytes ]
+.RB [ \-w ]
+.RB [ \-\-opk
+.IR file.OPK ]
+.I low.s19 high.s19
+.SH DESCRIPTION
+.B plmob3
+turns a program compiled by
+.BR plmc01 (1)
+for the Psion Organiser II XP into an OB3 file: a translated OPL
+procedure, the kind of file the Psion Comms Link transfers between a PC
+and the Organiser (with its
+.B XTRECV:
+procedure, file type 3).
+Run on the Organiser (from the PROG menu's RUN, from the calculator, or
+called by another procedure), the procedure runs
+the program and returns its exit status as its value.
+.PP
+The program must be linked twice by ld01 with the runtime and the
+Psion hooks, using the ld01 script
+.IR runtime/psion/psion.ld ,
+which writes S-records: once at address 0
+.RB ( \-T0 ),
+giving
+.IR low.s19 ,
+and once at $0101
+.RB ( \-T0x0101 ),
+giving
+.I high.s19
+(see
+.BR EXAMPLES ).
+The bytes that differ between the two are the program's 16-bit
+addresses; anything else that differs (an 8-bit part of an address) is
+an error.
+.PP
+The procedure's Q code is OPL's QCO_RUN_ASSEM operator, which runs the
+machine code after it: a position-independent stub that adds the
+procedure's address in memory (OPL loads a procedure onto its language
+stack, wherever that is, each time it runs) to each address the
+relocation table lists, calls the program, and stores its exit status in
+the Q code that follows, which returns it as the procedure's value.
+The program runs with interrupts enabled, on the operating system's
+stack unless
+.B \-s
+gives it one of its own.
+.PP
+The procedure's name on the Organiser is its file name there (the name
+given to
+.BR XTRECV: );
+.B \-n
+names it in an OPK image, and gives the default OB3 file name.
+.SH OPTIONS
+.TP
+.BI \-o " file"
+Write the OB3 file to
+.I file
+(default:
+.IB name .OB3
+in the current directory).
+.TP
+.BI \-n " name"
+The procedure's name, up to 8 letters and digits starting with a letter
+(OPL's rule; made upper case).
+The default comes from the
+.B \-o
+file's name, or else from
+.IR low.s19 's,
+without its directory and extension.
+.TP
+.BI \-m " bytes"
+Reserve
+.I bytes
+after the program for it to use at MEMORY (default 0: none).
+They are part of the procedure's variable space, which OPL zeroes.
+.TP
+.BI \-s " bytes"
+Run the program on a stack of its own of
+.I bytes
+(default 0: on the operating system's stack, where about 200 bytes are
+free; a program that goes beyond them overwrites OPL's language stack,
+and the Organiser stops with TRAP on its display until its battery is
+taken out).
+The stack follows MEMORY's bytes in the variable space.
+Recursion and REENTRANT procedures with large frames need it.
+.TP
+.B \-w
+Make the procedure wait for a key (OPL's GET) when the program has
+ended, before it returns, so that its output stays on the display.
+.TP
+.BI \-\-opk " file"
+Also write an OPK image of a datapak holding the procedure (as file
+.IR name ),
+for an emulator such as MAME
+.RB ( "mame psionxp \-dpak1"
+.IR file ).
+.TP
+.BR \-h ", " \-\-help
+Print a usage summary and exit.
+.TP
+.B \-\-version
+Print the version and exit.
+.SH DIAGNOSTICS
+Errors are printed as
+.IP
+.BI "plmob3: " message
+.PP
+and nothing is written.
+.SH EXIT STATUS
+.TP
+.B 0
+The OB3 file (and the OPK image) were written, or the usage or version
+printed.
+.TP
+.B 1
+An error: a file that couldn't be read or written, S-records that
+aren't the same program linked $0101 apart, a byte that can't be
+relocated, a bad name, or a usage error.
+.SH FILES
+.\" installed-paths
+.\" The Psion hooks and the ld01 script are installed in
+.\" .IR @RUNTIME@/psion :
+.\" source-paths
+The Psion hooks and the ld01 script are in the plm01 source tree's
+.I runtime/psion
+directory (installed by
+.B make install
+in
+.IR DATADIR/plm01/runtime/psion ):
+.\" /source-paths
+.TP
+.I runtime/psion/libhooks.a
+the hooks for the Organiser II XP (the display through DP$EMIT, the
+keyboard through KB$GETK, a return to the procedure), linked by
+.B \-lhooks
+from that directory.
+.TP
+.I runtime/psion/psion.ld
+the ld01 script: ld01's default layout, with .BSS written as zeros, so
+that the program is one block, and S-records for output.
+.SH EXAMPLES
+Compile a program for the XP's HD6303X, link it twice, and make it
+procedure PROG, in
+.I PROG.OB3
+and a datapak image:
+.PP
+.RS
+.EX
+plmc01 \-\-cpu 6303 \-o prog.s prog.plm
+as01 \-o prog.o prog.s
+ld01 \-T0 \-Sruntime/psion/psion.ld \-Lruntime \-Lruntime/psion \-o prog.lo \-Cplm prog.o \-lhooks \-lplm
+ld01 \-T0x0101 \-Sruntime/psion/psion.ld \-Lruntime \-Lruntime/psion \-o prog.hi \-Cplm prog.o \-lhooks \-lplm
+plmob3 \-w \-o PROG.OB3 \-\-opk PROG.OPK prog.lo prog.hi
+.EE
+.RE
+.PP
+With the Comms Link's
+.B CL
+running on the PC in the directory holding
+.IR PROG.OB3 ,
+load it into the Organiser's internal memory (from the calculator, CALC,
+or an OPL procedure), and run it:
+.PP
+.RS
+.EX
+XTRECV:("PROG","A:PROG",3)
+PROG:
+.EE
+.RE
+.SH SEE ALSO
+The plmc01 manual's chapter "Running on a Psion Organiser II XP",
+.I docs/plmc01.pdf
+in the plm01 source tree (in the plm01-doc package,
+.IR /usr/share/doc/plm01-doc/plmc01.pdf ).
+.PP
+.BR plmc01 (1),
+.BR as01 (1),
+.BR ld01 (1)
+.PP
+The Psion Organiser II Technical Reference Manual and the file formats,
+at https://www.jaapsch.net/psion/.

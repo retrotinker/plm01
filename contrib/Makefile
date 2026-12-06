@@ -4,11 +4,16 @@
 # them with the MC-10 (and Alice) hooks at $5000 instead, and objcopy01
 # writes cassette files (hello.c10, sum.c10, keys.c10) to load with CLOADM
 # and start with EXEC (or to run in an emulator: xroar -machine mc10 -run
-# keys.c10).
-#   make [TARGET=mc10] [PLM01_SHARE=/usr/local/share/plm01]
+# keys.c10).  With TARGET=psion, plmc01 compiles them for the HD6303,
+# ld01 links them twice with the Psion Organiser II XP's hooks, and
+# plmob3 makes OPL procedures of them: OB3 files (HELLO.OB3, SUM.OB3,
+# KEYS.OB3) to load with the Comms Link, and datapak images (.OPK) to run
+# in an emulator (mame psionxp -dpak1 KEYS.OPK, then PROG, RUN, MODE to
+# B:, KEYS, EXE).
+#   make [TARGET=mc10|psion] [PLM01_SHARE=/usr/local/share/plm01]
 .PHONY: all clean
 
-# Supported TARGET values: "sim" (the default) and "mc10"
+# Supported TARGET values: "sim" (the default), "mc10" and "psion"
 TARGET ?= sim
 
 PLM01_SHARE ?= /usr/share/plm01
@@ -18,6 +23,7 @@ SIM6801 ?= sim6801
 AS01 ?= as01
 LD01 ?= ld01
 OBJCOPY01 ?= objcopy01
+PLMOB3 ?= plmob3
 
 %.o: %.s
 	$(AS01) -o $@ $<
@@ -46,9 +52,32 @@ all: hello.c10 sum.c10 keys.c10
 %.c10: %.o
 	$(LD01) -T0x5000 -L$(RUNTIME) -L$(RUNTIME)/mc10 -o $*.aout -Cplm $< -lhooks -lplm
 	$(OBJCOPY01) -O c10 -n $(shell echo $* | tr a-z A-Z) $*.aout $@
+else ifeq ($(TARGET), psion)
+# OPL procedures for the Psion Organiser II XP (HD6303X): the program
+# linked at 0 and at $0101, which plmob3 compares to relocate it; -w
+# keeps the output on the display until a key is pressed
+all: HELLO.OB3 SUM.OB3 KEYS.OB3
+
+%.s: %.plm
+	$(PLMC) --cpu 6303 -o $@ $<
+
+%.lo: %.o
+	$(LD01) -T0 -S$(RUNTIME)/psion/psion.ld -L$(RUNTIME) -L$(RUNTIME)/psion -o $@ -Cplm $< -lhooks -lplm
+
+%.hi: %.o
+	$(LD01) -T0x0101 -S$(RUNTIME)/psion/psion.ld -L$(RUNTIME) -L$(RUNTIME)/psion -o $@ -Cplm $< -lhooks -lplm
+
+HELLO.OB3: hello.lo hello.hi
+	$(PLMOB3) -w -o $@ --opk HELLO.OPK $^
+
+SUM.OB3: sum.lo sum.hi
+	$(PLMOB3) -w -o $@ --opk SUM.OPK $^
+
+KEYS.OB3: keys.lo keys.hi
+	$(PLMOB3) -w -o $@ --opk KEYS.OPK $^
 else
 $(error unknown TARGET: $(TARGET))
 endif
 
 clean:
-	rm -f *.s *.o *.aout *.s19 *.c10
+	rm -f *.s *.o *.aout *.s19 *.c10 *.lo *.hi *.OB3 *.OPK

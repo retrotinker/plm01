@@ -1,0 +1,23 @@
+/* CLS, PUTCH (LF sent as CR LF) and PUTDEC through the XP's DP$EMIT, and
+   EXIT: the procedure returns the exit status (42).  On the display (16
+   characters, 2 lines; a LF on the bottom line scrolls up), the last two
+   lines stay. */
+HELLO: DO;
+PUTCH: PROCEDURE (C) EXTERNAL; DECLARE C BYTE; END PUTCH;
+PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
+CLS: PROCEDURE EXTERNAL; END CLS;
+EXIT: PROCEDURE (CODE) EXTERNAL; DECLARE CODE BYTE; END EXIT;
+DECLARE MSG (*) BYTE DATA ('PL/M ON A PSION');
+DECLARE I BYTE;
+CALL CLS;
+CALL PUTDEC(0);
+CALL PUTDEC(65535);
+DO I = 0 TO LAST(MSG);
+    CALL PUTCH(MSG(I));
+END;
+CALL PUTCH(10);
+CALL PUTCH('a');                    /* lower case */
+CALL PUTCH('z');
+CALL PUTCH('!');
+CALL EXIT(42);
+END HELLO;

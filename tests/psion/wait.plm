@@ -1,0 +1,11 @@
+/* PLMOB3ARGS: -w */
+/* plmob3 -w: the procedure waits for a key (OPL's GET) after the program,
+   which has read a key itself (the input is "XY": GETCH reads X, GET Y);
+   then it returns the exit status, 3 */
+WAIT: DO;
+PUTCH: PROCEDURE (C) EXTERNAL; DECLARE C BYTE; END PUTCH;
+GETCH: PROCEDURE BYTE EXTERNAL; END GETCH;
+EXIT: PROCEDURE (CODE) EXTERNAL; DECLARE CODE BYTE; END EXIT;
+CALL PUTCH(GETCH);
+CALL EXIT(3);
+END WAIT;

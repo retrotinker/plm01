@@ -8,7 +8,8 @@
    HD6301-USES: XGDX AIM OIM EIM TIM
    The output must be the same for both processors.  Expected values in
    comments.
-   NOT-MC10: Z and ZW are in page zero ($40-$43), which BASIC uses. */
+   NOT-MC10: Z and ZW are in page zero ($40-$43), which BASIC uses.
+   NOT-PSION: and which the Psion's operating system uses. */
 BITOPS: DO;
 PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
 DECLARE V BYTE, W ADDRESS, A(8) BYTE, AW(4) ADDRESS, I BYTE, J ADDRESS;

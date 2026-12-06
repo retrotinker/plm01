@@ -4,6 +4,7 @@
    to IRQ's vector and raising IRQ must run its procedure.  Expected values
    in comments. */
 /* NOT-MC10: the MC-10's vectors at $FFF0 are ROM, which jump through RAM */
+/* NOT-PSION: the Psion's too */
 INTVEC: DO;
 PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
 DECLARE VEC(8) ADDRESS AT (0FFF0H);
