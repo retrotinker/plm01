@@ -23,17 +23,18 @@ compiles a PL/M-80 program, or one module of a program, for the
 Motorola MC6801/6803 and Hitachi HD6301/6303.
 plm01 is a fork of plm09, a PL/M-80 compiler for the 6809, and is in
 development.
-This page describes version 0.7.0, the end of milestone M7: the output is
+This page describes version 0.8.0, the end of milestone M8: the output is
 MC6801 assembly language for mc6801-tools' as01 (or, with
 .BR "\-\-cpu 6303" ,
 code for the HD6301/6303 that uses its own instructions too), an object
 module that ld01 links with the runtime library and the hooks (see
 .BR FILES )
 for sim6801, for the Tandy MC-10 (with the 16K RAM pack) and the Matra
-& Hachette Alice, or for the Psion Organiser II XP, whose programs
+& Hachette Alice, for the Psion Organiser II XP, whose programs
 .BR plmob3 (1)
-makes OPL procedures of.
-The Epson HX-20 comes in a later milestone.
+makes OPL procedures of, or for the Epson HX-20, whose programs
+.BR plmhx20 (1)
+makes cassette recordings of.
 .PP
 INTERRUPT
 .I n
@@ -191,6 +192,16 @@ from that directory, with the ld01 script
 at 0 and at $0101, for
 .BR plmob3 (1).
 .TP
+.I runtime/hx20/libhooks.a
+the hooks for the Epson HX-20 (the operating system's virtual screen
+and keyboard routines, interrupts through its RAM vectors, a stack of
+the program's own, a return to BASIC or the monitor), linked by
+.B \-lhooks
+from that directory, with the ld01 script
+.IR runtime/hx20/hx20.ld ,
+at $0C40, for
+.BR plmhx20 (1).
+.TP
 .I runtime/example/hooks.s
 a template of hooks for real hardware, on the 6801's serial interface.
 .TP
@@ -247,6 +258,22 @@ plmob3 \-w \-o PROG.OB3 prog.lo prog.hi
 .EE
 .RE
 .PP
+The same program, compiled for the HD6301, as a cassette recording for
+an Epson HX-20, which its BASIC loads with
+.B LOADM \(dqCAS1:PROG.BIN\(dq,R
+(after the
+.B MEMSET
+plmhx20 prints):
+.PP
+.RS
+.EX
+plmc01 \-\-cpu 6303 \-o prog.s prog.plm
+as01 \-o prog.o prog.s
+ld01 \-T0x0C40 \-Sruntime/hx20/hx20.ld \-Lruntime \-Lruntime/hx20 \-o prog.s19 \-Cplm prog.o \-lhooks \-lplm
+plmhx20 \-o prog.wav prog.s19
+.EE
+.RE
+.PP
 Compile a program with its vector table, link it with
 .I runtime/vectors.ld
 straight to S-records, and run it from the reset vector:
@@ -297,6 +324,7 @@ describes the language, the diagnostics, the runtime and hooks, and the
 generated code in detail.
 .PP
 .BR plmob3 (1),
+.BR plmhx20 (1),
 .BR as01 (1),
 .BR ld01 (1),
 .BR objcopy01 (1),

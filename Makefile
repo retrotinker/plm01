@@ -130,7 +130,7 @@ $(TARBALL): .FORCE
 # the patch plm01.spec applies: the documentation's runtime paths changed to
 # the directory the spec installs it in (make install DATADIR=%{_datadir})
 RPM_DATADIR := $(shell rpm --eval '%{_datadir}' 2>/dev/null)
-RPMDOCS := README.md docs/plmc01.md docs/man/plmc01.1 docs/man/plmob3.1
+RPMDOCS := README.md docs/plmc01.md docs/man/plmc01.1 docs/man/plmob3.1 docs/man/plmhx20.1
 DOCPATCH := $(RPMTOP)/SOURCES/plm01-$(VERSION)-datadir.patch
 
 $(DOCPATCH): $(TARBALL)

@@ -4,7 +4,7 @@
 Hitachi HD6301/6303. plm01 is a fork of
 [plm09](https://github.com/retrotinker/plm09), a PL/M-80 compiler for the
 6809, made from plm09 0.7.0-3 (commit `c0b93fad8905`), and it is **in
-development**: version 0.7.0 is milestone M7, the Psion Organiser II XP.
+development**: version 0.8.0 is milestone M8, the Epson HX-20.
 
 - **Done:** the front end, carried over from plm09: lexer (with
   `$INCLUDE`), parser (with LITERALLY substitution) and semantic checks.
@@ -23,8 +23,12 @@ development**: version 0.7.0 is milestone M7, the Psion Organiser II XP.
   `--cpu 6303`: code for the Hitachi HD6301/6303 that uses its own
   instructions (`XGDX`, `AIM`, `OIM`, `EIM`, `TIM`). And the Psion
   Organiser II XP: plmob3 makes a program an OPL procedure, an OB3 file
-  that the Comms Link loads.
-- **Not yet:** the Epson HX-20.
+  that the Comms Link loads. And the Epson HX-20: plmhx20 makes a
+  program a cassette recording (a WAV file) that its BASIC's `LOADM`
+  loads.
+- **Not yet:** code generation "B" (an optimization); the HX-20 target
+  is tested only against a stand-in ROM (no emulator here loads its
+  cassettes).
 
 Programs are assembled and linked with
 [mc6801-tools](https://github.com/retrotinker/mc6801-tools) (as01, ld01,
@@ -47,7 +51,7 @@ The Fedora RPM puts it in the noarch subpackage plm01-doc
 | M5 (done) | the TRS-80 MC-10 (with the 16K RAM pack) and the Matra Alice: hooks on the ROM's routines and RAM vectors, `.c10` cassette files written by objcopy01, a stand-in ROM in sim6801, screen tests under XRoar |
 | M6 (done) | `--cpu 6303`: code for the HD6301/6303, with `XGDX`, `AIM`, `OIM`, `EIM` and `TIM`, and the `run6303`, `obj6303` and `fuzz6303` suites in `sim6801 -c 6303` |
 | M7 (done) | the Psion Organiser II XP: hooks on the operating system's services, plmob3 (OB3 files and OPK datapak images: an OPL procedure that relocates and runs the program), a stand-in operating system in sim6801, tests on the real ROM under MAME |
-| M8 | the Epson HX-20 |
+| M8 (done) | the Epson HX-20: hooks on the operating system's jump table and RAM vectors, a stack of the program's own, plmhx20 (cassette recordings, WAV files, as the monitor's W command records them, for BASIC's `LOADM`), a stand-in ROM in sim6801 and an independent decoder of the recordings |
 | later | code generation "B": a pool of temporaries, as an optimization |
 
 **Removed from plm09:** `--os9` and `--memory`, the OS-9 start-up code and
@@ -70,11 +74,12 @@ machines' ROMs; for `mame-psionxp`, MAME and the Psion's ROMs). The tools are fo
 `AR01=`, `LD01=`, `OBJCOPY01=` and `SIM6801=`.
 
 ```
-make            # build/plmc01, build/plmob3 and the runtime libraries (in place)
+make            # build/plmc01, build/plmob3, build/plmhx20 and the runtime
+                # libraries (in place)
 make test       # every suite: rt, man, lex, parse, err, run, obj, mc10,
-                # xroar-mc10, xroar-alice, psion, mame-psionxp, fuzz,
-                # run6303, obj6303 and fuzz6303
-make install    # copy plmc01 and plmob3 to BINDIR (default /usr/local/bin),
+                # xroar-mc10, xroar-alice, psion, mame-psionxp, hx20,
+                # fuzz, run6303, obj6303 and fuzz6303
+make install    # copy plmc01, plmob3 and plmhx20 to BINDIR (default /usr/local/bin),
                 # their man pages to MANDIR/man1 (default /usr/local/share/man) and
                 # the runtime to DATADIR/plm01/runtime (default
                 # /usr/local/share/plm01/runtime)
@@ -83,14 +88,14 @@ make install    # copy plmc01 and plmob3 to BINDIR (default /usr/local/bin),
 `make install BINDIR=~/bin` installs elsewhere; `PREFIX` (BINDIR is
 `$(PREFIX)/bin`, MANDIR `$(PREFIX)/share/man`, DATADIR `$(PREFIX)/share`)
 and `DESTDIR` (for staged installs) work as usual. `plmc01 --version`
-prints its version (0.7.0), and `man plmc01` gives a summary of its
-options (`man plmob3` of plmob3's).
+prints its version (0.8.0), and `man plmc01` gives a summary of its
+options (`man plmob3` of plmob3's, `man plmhx20` of plmhx20's).
 
 **Fedora RPM:** `make rpm` builds `plm01.spec` into `build/rpm` from the
 release tag `v$(VERSION)` (HEAD while the version isn't tagged yet, and
 never uncommitted changes), running the suites that need nothing beyond
 mc6801-tools, sim6801, python3 and groff; `make srpm` makes just the
-source RPM (for `mock`). It installs plmc01 and plmob3 in `/usr/bin`, their man pages,
+source RPM (for `mock`). It installs plmc01, plmob3 and plmhx20 in `/usr/bin`, their man pages,
 and the runtime in `/usr/share/plm01/runtime`, and its documentation is
 patched to use that directory in its commands.
 
@@ -135,7 +140,8 @@ sim6801 --io 0xFF00 hello.s19       # prints 1 4 9 16 25 and !
 
 `contrib/` has examples with Makefiles for an installed plm01 (`make -C
 contrib`, `make -C contrib TARGET=mc10` for MC-10 cassette files, `make -C
-contrib TARGET=psion` for Psion OB3 files, `make -C contrib/obj` for a
+contrib TARGET=psion` for Psion OB3 files, `make -C contrib TARGET=hx20`
+for HX-20 cassette recordings, `make -C contrib/obj` for a
 program of two modules). `plmc01 --ast hello.plm` shows
 how a program was read.
 
@@ -210,6 +216,43 @@ own (256 bytes; `plmob3 -s` sets the size, `-s 0` keeps the system's,
 about 200 bytes free, and `-m` gives room for MEMORY). The manual's chapter "Running on a Psion Organiser II
 XP" and `plmob3(1)` have the details.
 
+### The Epson HX-20
+
+On an Epson HX-20 (its main HD6301) a program is loaded from the
+external cassette interface. Compile it for the HD6303, link it at
+`$0C40` with the `hx20` hooks and the ld01 script `hx20.ld`, and plmhx20
+makes a cassette recording of it, a WAV file:
+
+<!-- installed-paths
+```
+plmc01 --cpu 6303 -o hello.s hello.plm
+as01 -o hello.o hello.s
+ld01 -T0x0C40 -S@RUNTIME@/hx20/hx20.ld -L@RUNTIME@ -L@RUNTIME@/hx20 -o hello.s19 -Cplm hello.o -lhooks -lplm
+plmhx20 -o hello.wav hello.s19     # prints: HELLO.BIN: $0C40-$0D96, entry $0C40; MEMSET &H0D97 or above
+```
+-->
+<!-- source-paths -->
+```
+build/plmc01 --cpu 6303 -o hello.s hello.plm
+as01 -o hello.o hello.s
+ld01 -T0x0C40 -Sruntime/hx20/hx20.ld -Lruntime -Lruntime/hx20 -o hello.s19 -Cplm hello.o -lhooks -lplm
+build/plmhx20 -o hello.wav hello.s19     # prints: HELLO.BIN: $0C40-$0D96, entry $0C40; MEMSET &H0D97 or above
+```
+<!-- /source-paths -->
+
+Then, in the HX-20's BASIC, `MEMSET &H0D97` (the address plmhx20
+printed) and `LOADM "CAS1:HELLO.BIN",R` while the recording plays into
+the EAR socket (the monitor's A, R and G commands load and run it too).
+The recording is the file the monitor's W command would record: a
+header, the program in the binary load module format, an EOF block,
+each block twice. Output goes to BASIC's screen (the LCD's 20×4 window)
+through the operating system (LF is sent as CR LF), `GETCH` reads the
+keyboard, the program runs on a stack of its own (512 bytes at
+`$0A40`, below the program), and it returns to BASIC when it ends. The
+manual's chapter "Running on an Epson HX-20" and `plmhx20(1)` have the
+details; it hasn't been run on a machine or an emulator yet (MAME's
+`ehx20` doesn't boot and doesn't connect the cassette).
+
 ### The HD6301/6303
 
 The HD6301/6303 runs the default MC6801 code. For a program that only
@@ -233,7 +276,9 @@ The runtime is in `runtime/`: `crtplm.o` (start-up code, linked first by
 `GETCH`, `EXIT`, interrupt vectors in RAM), `runtime/mc10/libhooks.a` for
 the MC-10 and the Alice (the same, plus `CLS`, through the ROM),
 `runtime/psion/libhooks.a` for the Psion Organiser II XP (through its
-operating system, with its ld01 script `psion.ld`), and
+operating system, with its ld01 script `psion.ld`),
+`runtime/hx20/libhooks.a` for the Epson HX-20 (through its operating
+system's jump table, with its ld01 script `hx20.ld`), and
 `runtime/example/hooks.s`,
 a template for real hardware on the 6801's serial interface. Compiled
 programs call the hooks with plm09's convention (each argument pushed as a
@@ -397,17 +442,17 @@ object, and ld01 links them all with the runtime and the hooks
 ## Tests
 
 `make test` runs every suite (each also has its own target, such as
-`make err-test`); `rt`, `run`, `obj`, `mc10`, `psion`, `fuzz` and the 6303
+`make err-test`); `rt`, `run`, `obj`, `mc10`, `psion`, `hx20`, `fuzz` and the 6303
 suites need mc6801-tools and sim6801, `xroar-mc10` and `xroar-alice` also
 XRoar and the ROMs (`$MC10_ROM`, `$ALICE_ROM`, by default MAME's zips),
 `mame-psionxp` MAME and the Psion's ROMs (`$PSION_ROMS`, by default
 `/usr/share/mame/roms`), and they skip themselves without; the others
-need only plmc01, plmob3, python3 and groff:
+need only plmc01, plmob3, plmhx20, python3 and groff:
 
 | Suite | What it checks |
 |---|---|
 | `rt` | the runtime routines and the sim6801 hooks, called from 6801 assembly and run in sim6801, with hand-checked results (`RT_TIME` to the cycle); the example hooks must assemble and link |
-| `man` | the plmc01 and plmob3 man pages format without groff warnings and name every `--help` option |
+| `man` | the plmc01, plmob3 and plmhx20 man pages format without groff warnings and name every `--help` option |
 | `lex`, `parse` | `--tokens` and `--ast` output against golden files |
 | `err` | each program must fail to compile with the expected message |
 | `run` | complete programs compiled, assembled, linked and run in sim6801, with their output and exit status compared (REENTRANT and INTERRUPT procedures, `--vectors` included) |
@@ -416,6 +461,7 @@ need only plmc01, plmob3, python3 and groff:
 | `xroar-mc10`, `xroar-alice` | the MC-10 programs as cassette files on emulated machines with the real ROMs (XRoar), their screens compared |
 | `psion` | the Psion hooks and plmob3's procedures in sim6801 against a stand-in for the operating system and OPL, which runs the procedure as OPL does, at two addresses (relocation), and checks how it returns; plmob3's OB3 and OPK files checked against the documented formats; target programs, the `run` programs and the `obj` programs |
 | `mame-psionxp` | the Psion programs as datapak images on MAME's Organiser II XP with the real ROM, run from the calculator: the display and the procedure's result compared |
+| `hx20` | the HX-20 hooks and plmhx20's recordings: each recording decoded and checked against the documented cassette format (bit timing, blocks, CRCs, the header, the load module, the program against its S-records) by an independent decoder, then the decoded program run in sim6801 against a stand-in for the ROM, which calls it as BASIC's `LOADM` does and checks how it returns and that it kept to its own stack; target programs, the `run` programs and the `obj` programs |
 | `fuzz` | 200 random expression programs (`N=` for more) checked against an independent C model of PL/M-80's rules, half of them inside a REENTRANT procedure |
 | `run6303`, `obj6303`, `fuzz6303` | the `run`, `obj` and `fuzz` programs compiled with `--cpu 6303` and run in `sim6801 -c 6303` |
 
