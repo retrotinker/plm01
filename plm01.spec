@@ -1,5 +1,5 @@
 Name:           plm01
-Version:        0.7.0
+Version:        0.8.0
 Release:        1%{?dist}
 Summary:        PL/M-80 compiler for the Motorola 6801 (in development)
 
@@ -39,7 +39,8 @@ BuildRequires:  texlive-xurl
 # as01 and ar01, for the runtime libraries; ld01 and objcopy01 for %%check
 # (2.3.0: the long branches plmc01's code uses, and as01 -c 6301)
 BuildRequires:  mc6801-tools >= 2.3.0
-# for %%check: the rt, run, psion and fuzz suites run programs in sim6801 --io
+# for %%check: the rt, run, psion, hx20 and fuzz suites run programs in
+# sim6801 --io
 BuildRequires:  sim6801 >= 1.0.0
 BuildRequires:  python3
 BuildRequires:  groff-base
@@ -63,9 +64,11 @@ hooks are linked with the programs by ld01, with an ld01 script for
 programs that carry the 6801's vector table.  There are hooks for the
 sim6801 simulator, and for the Tandy MC-10 (with the 16K RAM pack) and
 the Matra & Hachette Alice under Micro Color BASIC, whose programs
-objcopy01 writes as cassette files, and for the Psion Organiser II XP,
+objcopy01 writes as cassette files, for the Psion Organiser II XP,
 whose programs plmob3 makes OPL procedures of: OB3 files, which the
-Comms Link loads, and OPK images of its memory packs.  An option makes
+Comms Link loads, and OPK images of its memory packs, and for the Epson
+HX-20, whose programs plmhx20 makes cassette recordings of, WAV files
+that its BASIC's LOADM loads.  An option makes
 it write code for the Hitachi HD6301/6303 that uses that processor's own
 instructions (XGDX, AIM, OIM, EIM, TIM).  More targets are to come.  The
 PDF manual is in plm01-doc.
@@ -77,8 +80,8 @@ BuildArch:      noarch
 %description doc
 The plmc01 manual (PDF): building and installing plm01, the PL/M-80 it
 compiles and its semantics, the diagnostics, the runtime and hooks for
-the 6801, running programs on the MC-10, the Alice and the Psion
-Organiser II XP, and the code it generates.
+the 6801, running programs on the MC-10, the Alice, the Psion
+Organiser II XP and the Epson HX-20, and the code it generates.
 
 %prep
 %autosetup -p1
@@ -99,15 +102,17 @@ make -B docs
 # groff: all but xroar-mc10, xroar-alice and mame-psionxp (XRoar, MAME and
 # the machines' ROMs)
 make WERROR= rt-test man-test lex-test parse-test err-test run-test obj-test mc10-test \
-    psion-test fuzz-test run6303-test obj6303-test fuzz6303-test
+    psion-test hx20-test fuzz-test run6303-test obj6303-test fuzz6303-test
 
 %files
 %license LICENSE
 %doc README.md
 %{_bindir}/plmc01
 %{_bindir}/plmob3
+%{_bindir}/plmhx20
 %{_mandir}/man1/plmc01.1*
 %{_mandir}/man1/plmob3.1*
+%{_mandir}/man1/plmhx20.1*
 %{_datadir}/%{name}/
 
 %files doc
@@ -115,6 +120,22 @@ make WERROR= rt-test man-test lex-test parse-test err-test run-test obj-test mc1
 %doc docs/plmc01.pdf
 
 %changelog
+* Sun Dec 06 2026 John W. Linville <linville@tuxdriver.com> - 0.8.0-1
+- Milestone M8: the Epson HX-20 (its main HD6301): hooks (runtime/hx20)
+  on the operating system's jump table (DSPSCR, the virtual screen, and
+  KEYIN), a CLS hook, the RAM interrupt vectors of the interrupts the
+  system leaves free, a stack of the program's own ($0A40-$0C3F, the
+  program at $0C40) and a return to BASIC or the monitor; an ld01
+  script, hx20.ld, that writes the program and its .BSS as S-records
+- New command plmhx20 (with a man page): makes such a program a
+  cassette recording for the HX-20's external cassette interface (a
+  WAV file, as the monitor's W command records), which BASIC's
+  LOADM "CAS1:..." loads, and prints the MEMSET address it needs
+- %%check runs the hx20 suite (the recordings decoded and checked
+  against the documented format, and the programs run in sim6801
+  against a stand-in for the ROM)
+- contrib: make TARGET=hx20
+
 * Sun Dec 06 2026 John W. Linville <linville@tuxdriver.com> - 0.7.0-1
 - Milestone M7: the Psion Organiser II XP (HD6303X): hooks (runtime/psion)
   on the operating system's DP$EMIT and KB$GETK services, a CLS hook, the
