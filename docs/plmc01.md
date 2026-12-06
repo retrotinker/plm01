@@ -18,7 +18,7 @@ programming language of the late 1970s, for the Motorola MC6801/6803 and
 the Hitachi HD6301/6303. plm01 is a fork of
 [plm09](https://github.com/retrotinker/plm09), a PL/M-80 compiler for the
 6809, made from plm09 0.7.0-3 (commit `c0b93fad8905`), and it is **in
-development**: this manual describes version 0.8.0, the end of milestone
+development**: this manual describes version 0.8.1, the end of milestone
 **M8, the Epson HX-20**.
 
 **What works at M8.** The front end, carried over from plm09: the lexer
@@ -167,7 +167,7 @@ prints the version:
 
 ```
 $ build/plmc01 --version
-plmc01 (plm01) 0.8.0
+plmc01 (plm01) 0.8.1
 ```
 
 A first program:

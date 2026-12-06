@@ -4,7 +4,7 @@
 Hitachi HD6301/6303. plm01 is a fork of
 [plm09](https://github.com/retrotinker/plm09), a PL/M-80 compiler for the
 6809, made from plm09 0.7.0-3 (commit `c0b93fad8905`), and it is **in
-development**: version 0.8.0 is milestone M8, the Epson HX-20.
+development**: version 0.8.1 is milestone M8, the Epson HX-20.
 
 - **Done:** the front end, carried over from plm09: lexer (with
   `$INCLUDE`), parser (with LITERALLY substitution) and semantic checks.
@@ -90,7 +90,7 @@ make install    # copy plmc01, plmob3 and plmhx20 to BINDIR (default /usr/local/
 `make install BINDIR=~/bin` installs elsewhere; `PREFIX` (BINDIR is
 `$(PREFIX)/bin`, MANDIR `$(PREFIX)/share/man`, DATADIR `$(PREFIX)/share`)
 and `DESTDIR` (for staged installs) work as usual. `plmc01 --version`
-prints its version (0.8.0), and `man plmc01` gives a summary of its
+prints its version (0.8.1), and `man plmc01` gives a summary of its
 options (`man plmob3` of plmob3's, `man plmhx20` of plmhx20's).
 
 **Fedora RPM:** `make rpm` builds `plm01.spec` into `build/rpm` from the

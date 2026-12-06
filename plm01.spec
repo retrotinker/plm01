@@ -1,5 +1,5 @@
 Name:           plm01
-Version:        0.8.0
+Version:        0.8.1
 Release:        1%{?dist}
 Summary:        PL/M-80 compiler for the Motorola 6801 (in development)
 
@@ -120,6 +120,15 @@ make WERROR= rt-test man-test lex-test parse-test err-test run-test obj-test mc1
 %doc docs/plmc01.pdf
 
 %changelog
+* Sun Dec 06 2026 John W. Linville <linville@tuxdriver.com> - 0.8.1-1
+- The documentation of the HX-20 target gave the wrong LOADM statement:
+  BASIC's syntax is LOADM "file"[,[offset][,R]], so LOADM
+  "CAS1:NAME.BIN",R loads the program without running it; the manual,
+  the man pages, contrib and the hooks' comments now say ,,R
+- New test suite hex20: the HX-20 recordings loaded and run from the
+  real ROMs (1.0 and 1.1) in the hex20 emulator, when it and the ROMs
+  are present (not run by %%check)
+
 * Sun Dec 06 2026 John W. Linville <linville@tuxdriver.com> - 0.8.0-1
 - Milestone M8: the Epson HX-20 (its main HD6301): hooks (runtime/hx20)
   on the operating system's jump table (DSPSCR, the virtual screen, and
