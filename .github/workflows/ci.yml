@@ -39,8 +39,9 @@ jobs:
         run: |
           make -C sim6801 CC=${{ matrix.cc }}
           echo "$GITHUB_WORKSPACE/sim6801/build" >> "$GITHUB_PATH"
-      # rt, man, lex, parse, err, run and fuzz (obj waits for M4); the fuzz
-      # suite builds its generator with $(CC), which the Makefile exports
+      # every suite; xroar-mc10 and xroar-alice skip themselves (no XRoar
+      # or MC-10/Alice ROMs here); the fuzz suite builds its generator with
+      # $(CC), which the Makefile exports
       - name: Build and run the tests
         run: make CC=${{ matrix.cc }} test
       - name: Keep the test outputs if they differ

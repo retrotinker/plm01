@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # plm01 test runner.
-#   run_tests.sh rt|man|lex|parse|err|run|obj   run one suite
+#   run_tests.sh rt|man|lex|parse|err|run|obj|mc10   run one suite
+#   run_tests.sh xroar-mc10|xroar-alice      the mc10 programs under XRoar
 #   run_tests.sh fuzz [N]                   N random programs (default 200)
 #   run_tests.sh one FILE.plm               compile, run, print the output
 # man, lex, parse and err need only plmc01, python3 and groff.  rt, run,
-# obj, fuzz and one assemble with mc6801-tools' as01, link with ld01 and
-# objcopy01 and run in sim6801 (--io 0xFF00): need_tools() looks them up
-# (on PATH, or AS01=, LD01=, OBJCOPY01=, SIM6801=) only when such a suite
-# runs.
+# obj, mc10, fuzz and one assemble with mc6801-tools' as01, link with ld01
+# and objcopy01 and run in sim6801 (--io 0xFF00): need_tools() looks them
+# up (on PATH, or AS01=, LD01=, OBJCOPY01=, SIM6801=) only when such a
+# suite runs.  xroar-mc10 and xroar-alice also need XRoar and the
+# machine's ROM ($MC10_ROM, $ALICE_ROM), and skip themselves without.
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -226,6 +228,149 @@ suite_obj() {
     done
 }
 
+# The MC-10 hooks (runtime/mc10, which serve the Alice too) in sim6801,
+# against tests/mc10/fakerom.s, a stand-in for Micro Color BASIC whose
+# fake EXEC also checks the stack, the RAM vectors and the interrupt mask
+# when the program returns (exit status 99, 98, 97).  The fake ROM's
+# S-records are loaded after the program's, so its entry point wins;
+# $E000 up is ROM (--rom), as on the machine.  First tests/mc10/X.plm
+# with X.out (CR newlines, as the ROM's; + X.in, X.rc), linked at $5000;
+# then the run programs that need no options (no PLMCARGS, LDARGS or
+# SIMARGS line), no input (GETCH waits for a key) and have no
+# "NOT-MC10:" line, with X.out's LF newlines made CR (PUTCH sends LF as
+# CR, PUTDEC ends with CR); then tests/mc10/obj, two modules linked at
+# $6000 against a fake ROM whose EXEC enters there.
+mc10_run() {    # $1 = name, $2 = S-records, $3 = fake ROM, $4 = input, $5 = expected output, $6 = rc
+    local base=${2%.s19}
+    cat "$2" "$3" >"$base.both.s19"
+    "$SIM" "${SIMIO[@]}" --rom 0xE000 "$base.both.s19" <"$4" >"$base.stdout" 2>"$base.sim.err"
+    echo "rc=$?" >>"$base.stdout"
+    { cat "$5"; echo "rc=$6"; } >"$base.expected"
+    check_diff "$1" "$base.stdout" "$base.expected" && ok
+}
+
+# the fake ROM ($1), entered at $2 (hex)
+mc10_fakerom() {
+    "$AS01" -o "${1%.s19}.o" "$ROOT/tests/mc10/fakerom.s" >"$1.err" 2>&1 && [ ! -s "$1.err" ] &&
+        "$LD01" -S"$ROOT/tests/mc10/fakerom.ld" -A PROG="0x$2" -o "$1" "${1%.s19}.o" >"$1.err" 2>&1 &&
+        [ ! -s "$1.err" ] || { cat "$1.err"; return 1; }
+}
+
+suite_mc10() {
+    local rom=$OUT/mc10-fakerom.s19 f name base in
+    need_tools
+    mc10_fakerom "$rom" 5000 || { bad mc10/fakerom "build failed"; return; }
+    for f in "$ROOT"/tests/mc10/*.plm; do
+        [ -e "${f%.plm}.out" ] || continue          # XRoar only (tof, time)
+        name=mc10/$(basename "$f" .plm)
+        base=$OUT/mc10-$(basename "$f" .plm)
+        if ! compile_plm "$f" "$base" || ! link_prog "$base.aout" mc10 5000 "$base.o" ||
+           ! convert "$base.aout" srec "$base.s19"; then
+            bad "$name" "build failed"; continue
+        fi
+        in=${f%.plm}.in; [ -e "$in" ] || in=/dev/null
+        mc10_run "$name" "$base.s19" "$rom" "$in" "${f%.plm}.out" "$(cat "${f%.plm}.rc" 2>/dev/null || echo 0)"
+    done
+    for f in "$ROOT"/tests/run/*.plm; do
+        sed -n '1,3p' "$f" | grep -qE '^/\* (PLMCARGS|LDARGS|SIMARGS): ' && continue
+        grep -q 'NOT-MC10:' "$f" && continue
+        [ -e "${f%.plm}.in" ] && continue
+        name=mc10/run-$(basename "$f" .plm)
+        base=$OUT/mc10-run-$(basename "$f" .plm)
+        if ! compile_plm "$f" "$base" || ! link_prog "$base.aout" mc10 5000 "$base.o" ||
+           ! convert "$base.aout" srec "$base.s19"; then
+            bad "$name" "build failed"; continue
+        fi
+        tr '\n' '\r' <"${f%.plm}.out" >"$base.cr"
+        mc10_run "$name" "$base.s19" "$rom" /dev/null "$base.cr" "$(cat "${f%.plm}.rc" 2>/dev/null || echo 0)"
+    done
+    local d=$ROOT/tests/mc10/obj m objs=()
+    base=$OUT/mc10-obj
+    mc10_fakerom "$base-rom.s19" 6000 || { bad mc10/obj "the fake ROM's build failed"; return; }
+    for f in "$d"/main.plm "$d"/util.plm; do
+        m=$base-$(basename "$f" .plm)
+        compile_plm "$f" "$m" || { bad mc10/obj "build failed on $(basename "$f")"; return; }
+        objs+=("$m.o")
+    done
+    if ! link_prog "$base.aout" mc10 6000 "${objs[@]}" || ! convert "$base.aout" srec "$base.s19"; then
+        bad mc10/obj "link failed"; return
+    fi
+    if ! grep -q '^S9036000' "$base.s19"; then
+        bad mc10/obj "entry point is not \$6000"; return
+    fi
+    mc10_run mc10/obj "$base.s19" "$base-rom.s19" /dev/null "$d/main.out" 0
+}
+
+# The same programs on an emulated MC-10 or Alice (XRoar -machine mc10 or
+# alice, $1), with the real ROM: $MC10_ROM or $ALICE_ROM (default MAME's
+# /usr/share/mame/roms/mc10.zip or alice.zip), the 8K ROM image or a zip
+# holding it as mc10.rom or alice.rom, which is extracted into build/tests.
+# Each tests/mc10/X.plm with an X.screen file is written as a cassette file
+# (objcopy01 -O c10) and run with XRoar's -run, which loads it and types
+# CLOADM:EXEC; X.keys, if present, is typed after that (-type), so the
+# program's GETCH reads it.  XRoar traps the second time BASIC's command
+# loop is entered at $E271 (the first is at start-up), which happens only
+# when the program has returned to BASIC, snapshots the machine, and
+# tools/mc10_screen.py decodes the text screen, compared with X.screen.
+# tests/mc10/obj, linked at $6000, runs the same way.  Skipped when xroar
+# or the ROM is missing.
+suite_xroar() {
+    local machine=$1 var rom f name base keys
+    need_tools
+    case $machine in
+        mc10)  var=MC10_ROM;  rom=${MC10_ROM:-/usr/share/mame/roms/mc10.zip} ;;
+        alice) var=ALICE_ROM; rom=${ALICE_ROM:-/usr/share/mame/roms/alice.zip} ;;
+    esac
+    command -v xroar >/dev/null || { echo "xroar-$machine: xroar not found (skipped)"; exit 0; }
+    [ -r "$rom" ] || { echo "xroar-$machine: no ROM at $rom (set $var; skipped)"; exit 0; }
+    if [[ $rom == *.zip ]]; then
+        mkdir -p "$OUT/roms"
+        python3 -I -c '
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    open(sys.argv[3], "wb").write(z.read(sys.argv[2]))
+' "$rom" "$machine.rom" "$OUT/roms/$machine.rom" ||
+            { echo "xroar-$machine: no $machine.rom in $rom (skipped)"; exit 0; }
+        rom=$OUT/roms/$machine.rom
+    fi
+    xroar_run() {   # $1 = name, $2 = .c10 file, $3 = keys, $4 = expected screen
+        local b=${2%.c10} type=()
+        rm -f "$b.sna"
+        [ -n "$3" ] && type=(-type "$3")
+        timeout 120 xroar -q -machine "$machine" -bas "$rom" -ui null -ao null -no-ratelimit \
+            -run "$2" "${type[@]}" -trap pc=0xE271 -trap-range 2 -trap-snap "$b.sna" \
+            -trap-timeout 0 -timeout 60 >/dev/null 2>&1
+        if [ ! -e "$b.sna" ]; then
+            bad "$1" "never returned to BASIC (no trap at \$E271)"; return
+        fi
+        python3 -I "$ROOT/tools/mc10_screen.py" "$b.sna" >"$b.screen" 2>&1
+        check_diff "$1" "$b.screen" "$4" && ok
+    }
+    for f in "$ROOT"/tests/mc10/*.plm; do
+        [ -e "${f%.plm}.screen" ] || continue
+        name=xroar-$machine/$(basename "$f" .plm)
+        base=$OUT/xroar-$machine-$(basename "$f" .plm)
+        if ! compile_plm "$f" "$base" || ! link_prog "$base.aout" mc10 5000 "$base.o" ||
+           ! "$OBJCOPY01" -O c10 -n T "$base.aout" "$base.c10" 2>"$base.c10.err"; then
+            bad "$name" "build failed"; continue
+        fi
+        keys=$(cat "${f%.plm}.keys" 2>/dev/null)
+        xroar_run "$name" "$base.c10" "$keys" "${f%.plm}.screen"
+    done
+    local d=$ROOT/tests/mc10/obj m objs=()
+    base=$OUT/xroar-$machine-obj
+    for f in "$d"/main.plm "$d"/util.plm; do
+        m=$base-$(basename "$f" .plm)
+        compile_plm "$f" "$m" || { bad "xroar-$machine/obj" "build failed on $(basename "$f")"; return; }
+        objs+=("$m.o")
+    done
+    if ! link_prog "$base.aout" mc10 6000 "${objs[@]}" ||
+       ! "$OBJCOPY01" -O c10 -n T "$base.aout" "$base.c10" 2>"$base.c10.err"; then
+        bad "xroar-$machine/obj" "link failed"; return
+    fi
+    xroar_run "xroar-$machine/obj" "$base.c10" "" "$d/main.screen"
+}
+
 # The man pages in docs/man: each must format without groff warnings, and
 # must mention every option its program's --help lists.
 suite_man() {
@@ -280,13 +425,16 @@ case ${1:-} in
     run)   suite_run ;;
     fuzz)  suite_fuzz "${2:-200}" ;;
     obj)   suite_obj ;;
+    mc10)  suite_mc10 ;;
+    xroar-mc10)  suite_xroar mc10 ;;
+    xroar-alice) suite_xroar alice ;;
     one)
         [ -n "${2:-}" ] || { echo "usage: $0 one FILE.plm" >&2; exit 2; }
         need_tools
         act=$OUT/one.stdout
         build_and_run "$2" "$act" /dev/stdin || exit 1
         cat "$act"; exit 0 ;;
-    *) echo "usage: $0 rt|man|lex|parse|err|run|obj|fuzz [N]|one FILE" >&2; exit 2 ;;
+    *) echo "usage: $0 rt|man|lex|parse|err|run|obj|mc10|xroar-mc10|xroar-alice|fuzz [N]|one FILE" >&2; exit 2 ;;
 esac
 
 if [ $((pass + fail)) -eq 0 ] && [ "$1" != fuzz ]; then

@@ -1,0 +1,30 @@
+/* The 6803's timer overflow interrupt (INTERRUPT 1) on a real (emulated)
+   MC-10, run only under XRoar (sim6801 has no on-chip timer, and there
+   is no .out file): every 65536 E cycles, about 73 ms.  The INTERRUPT
+   procedure clears the flag (reading TCSR, then the counter) and counts;
+   PLM_EXIT puts BASIC's RTI back in its RAM vector. */
+TOFT: DO;
+PUTCH: PROCEDURE (C) EXTERNAL; DECLARE C BYTE; END PUTCH;
+PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
+CLS: PROCEDURE EXTERNAL; END CLS;
+DECLARE TCSR BYTE AT (8), FRCH BYTE AT (9);
+DECLARE (TICKS, SEEN, T0) BYTE, SPINS ADDRESS;
+OVERFLOW: PROCEDURE INTERRUPT 1;
+    SEEN = TCSR;
+    SEEN = FRCH;
+    TICKS = TICKS + 1;
+END OVERFLOW;
+CALL CLS;
+TICKS = 0;
+SPINS = 0;
+T0 = TCSR AND 1FH;
+TCSR = T0 OR 4;                     /* ETOI: enable the interrupt */
+ENABLE;
+DO WHILE TICKS < 20;                /* about 1.5 seconds */
+    SPINS = SPINS + 1;
+END;
+DISABLE;
+TCSR = T0;
+CALL PUTDEC(TICKS);
+IF SPINS > 1000 THEN CALL PUTCH('Y'); ELSE CALL PUTCH('N');
+END TOFT;

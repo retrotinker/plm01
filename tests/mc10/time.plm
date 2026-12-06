@@ -1,0 +1,20 @@
+/* TIME on a real (emulated) MC-10, run only under XRoar: the 6803's
+   free-running counter (at $09, reading the high byte latches the low)
+   counts E cycles, which sim6801 doesn't simulate.  Two readings in a
+   row are 9 cycles apart (STD extended 5, LDD direct 4); TIME(100) adds
+   LDAB 2, JSR 6 and RT_TIME's 10 + 100 units of 88 cycles (RT_CYCLES100
+   89: RT_TIMEK 13, 6 * 13 + 10): 8827, if the emulator counts cycles as
+   the MC6801 data sheet does. */
+TIMING: DO;
+PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
+CLS: PROCEDURE EXTERNAL; END CLS;
+DECLARE FRC ADDRESS AT (9);
+DECLARE (T0, T1, T2) ADDRESS;
+CALL CLS;
+T0 = FRC;
+T1 = FRC;
+CALL TIME(100);
+T2 = FRC;
+CALL PUTDEC(T1 - T0);               /* 9 */
+CALL PUTDEC(T2 - T1);               /* 8827 */
+END TIMING;

@@ -1,0 +1,16 @@
+/* A program of two modules for the MC-10, linked at $6000 (not the
+   default $5000): the main module.  It runs in sim6801 with the fake ROM
+   (whose EXEC enters it at $6000), and as a .c10 file under XRoar
+   (main.screen), where BASIC's CLOADM takes the entry point from the
+   file. */
+MOBJ: DO;
+PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
+CLS: PROCEDURE EXTERNAL; END CLS;
+GCD: PROCEDURE (A, B) ADDRESS EXTERNAL; DECLARE (A, B) ADDRESS; END GCD;
+SHOW: PROCEDURE (N) PUBLIC;
+    DECLARE N ADDRESS;
+    CALL PUTDEC(N);
+END SHOW;
+CALL CLS;
+CALL SHOW(GCD(1071, 462));
+END MOBJ;

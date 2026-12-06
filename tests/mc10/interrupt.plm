@@ -1,0 +1,32 @@
+/* INTERRUPT procedures with the MC-10 hooks: PLM_SETINT points BASIC's
+   RAM vectors ($4200 + 3n) at the handlers and PLM_EXIT puts them back and
+   masks interrupts again (the fake ROM checks both).  IRQ (4) and NMI (6)
+   come from sim6801's I/O block, through the fake ROM's vectors. */
+MI: DO;
+PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
+DECLARE INTSET BYTE AT (0FF06H), INTCLR BYTE AT (0FF07H);
+DECLARE IRQV(3) BYTE AT (420CH), NMIV(3) BYTE AT (4212H);
+DECLARE (TICKS, NMIS) BYTE;
+TICK: PROCEDURE INTERRUPT 4;
+    INTCLR = 1;
+    TICKS = TICKS + 1;
+END TICK;
+NONMASK: PROCEDURE INTERRUPT 6;
+    INTCLR = 4;
+    NMIS = NMIS + 1;
+END NONMASK;
+CALL PUTDEC(IRQV(0));       /* 126: JMP */
+CALL PUTDEC(NMIV(0));       /* 126 */
+TICKS, NMIS = 0;
+INTSET = 1;                 /* BASIC runs with interrupts masked */
+CALL PUTDEC(TICKS);         /* 0 */
+ENABLE;                     /* now the IRQ is taken */
+CALL PUTDEC(TICKS);         /* 1 */
+DISABLE;
+INTSET = 4;                 /* NMI, masked or not */
+CALL PUTDEC(NMIS);          /* 1 */
+INTSET = 1;
+CALL PUTDEC(TICKS);         /* 1 */
+ENABLE;
+CALL PUTDEC(TICKS);         /* 2 */
+END MI;                     /* still enabled: PLM_EXIT must mask them */

@@ -3,6 +3,7 @@
    must have stored each entry in its vector at $FFF0 + 2n, and copying it
    to IRQ's vector and raising IRQ must run its procedure.  Expected values
    in comments. */
+/* NOT-MC10: the MC-10's vectors at $FFF0 are ROM, which jump through RAM */
 INTVEC: DO;
 PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
 DECLARE VEC(8) ADDRESS AT (0FFF0H);
