@@ -43,16 +43,21 @@ GETCH	LDAB	SIM_IO+1
 EXIT	BRA	PLM_EXIT
 
 ; PLM_SETINT: install handler X for interrupt B; called at start-up for
-; each INTERRUPT procedure.  sim6801's vectors are RAM (without --rom),
-; so the handler's address is stored in the vector itself.  The numbers
-; are still plm09's (0 IRQ, 1 FIRQ, 2 NMI) until milestone M4 settles the
-; 6801's: 0 is IRQ ($FFF8), 2 is NMI ($FFFC), and 1 (the 6809's FIRQ,
-; which the 6801 doesn't have) and any other number do nothing.
-PLM_SETINT	TSTB
-	BNE	PLM_SETINT1
-	STX	$FFF8		; IRQ
-	RTS
-PLM_SETINT1	CMPB	#2
-	BNE	PLM_SETINT2
-	STX	$FFFC		; NMI
-PLM_SETINT2	RTS
+; each INTERRUPT procedure.  INTERRUPT n is the 6801's vector at $FFF0 +
+; 2n: 0 SCI, 1 timer overflow, 2 output compare, 3 input capture, 4 IRQ,
+; 6 NMI (plmc01 allows no other number; 5, SWI, and anything above 6 do
+; nothing here).  sim6801's vectors are RAM (without --rom), so the
+; handler's address is stored in the vector itself.  (sim6801 has no
+; on-chip peripherals, so only IRQ and NMI can happen there.)
+PLM_SETINT	CMPB	#6
+	BHI	PLM_SETINT1
+	CMPB	#5
+	BEQ	PLM_SETINT1
+	PSHX			; the handler
+	LDX	#$FFF0
+	ASLB
+	ABX			; X = $FFF0 + 2n
+	PULA
+	PULB
+	STD	0,X
+PLM_SETINT1	RTS

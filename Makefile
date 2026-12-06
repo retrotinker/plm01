@@ -84,15 +84,15 @@ $(BUILD)/src/main.o: Makefile
 # install plmc01 in BINDIR (default $(PREFIX)/bin, PREFIX default
 # /usr/local), its man page in MANDIR/man1 (default $(PREFIX)/share/man)
 # and the runtime in DATADIR/plm01/runtime (default $(PREFIX)/share): the
-# libraries with their sources, and runtime/example's template; DESTDIR
-# prefixes them all for staged installs.  (runtime/vectors.ld is still
-# plm09's ld09 script, not installed until M4 redoes it for ld01.)
+# libraries with their sources, runtime/vectors.ld (the ld01 script for
+# --vectors programs) and runtime/example's template; DESTDIR prefixes
+# them all for staged installs.
 install: all
 	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(MANDIR)/man1
 	install -m 755 $(PLMC) $(DESTDIR)$(BINDIR)
 	install -m 644 $(MANPAGES) $(DESTDIR)$(MANDIR)/man1
 	install -d $(DESTDIR)$(DATADIR)/plm01/runtime
-	install -m 644 runtime/*.s runtime/crtplm.o runtime/libplm.a \
+	install -m 644 runtime/*.s runtime/crtplm.o runtime/libplm.a runtime/vectors.ld \
 		$(DESTDIR)$(DATADIR)/plm01/runtime
 	for d in $(HOOK_TARGETS) example; do \
 		install -d $(DESTDIR)$(DATADIR)/plm01/runtime/$$d && \

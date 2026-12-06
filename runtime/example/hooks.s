@@ -107,9 +107,11 @@ PUTDEC3	LDAB	#13
 EXIT	BRA	PLM_EXIT
 
 ; PLM_SETINT: install handler X for interrupt B; called at start-up for
-; each INTERRUPT procedure (the numbers are plm09's 0 IRQ, 1 FIRQ, 2 NMI
-; until milestone M4 settles the 6801's).  On a board whose vectors are in
-; ROM there is nothing to do: build the ROM image with plmc01 --vectors,
-; which puts the INTERRUPT procedures' entries in the vector table (M4).
-; If your vectors go through RAM, store X there instead.
+; each INTERRUPT procedure.  INTERRUPT n is the 6801's vector at $FFF0 +
+; 2n: 0 SCI, 1 timer overflow, 2 output compare, 3 input capture, 4 IRQ,
+; 6 NMI.  On a board whose vectors are in ROM there is nothing to do here:
+; build the ROM image with plmc01 --vectors, which puts the INTERRUPT
+; procedures' entries (and RT_START for reset) in the vector table, and
+; link it with runtime/vectors.ld.  If your monitor sends the vectors
+; through a RAM table instead, store X in its slot for interrupt B here.
 PLM_SETINT	RTS

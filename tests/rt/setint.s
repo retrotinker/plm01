@@ -1,7 +1,7 @@
-; the sim hooks' PLM_SETINT: interrupt 0 (IRQ) and 2 (NMI) store the
-; handler in sim6801's RAM vectors ($FFF8, $FFFC), which the I/O block's
-; interrupt lines then reach; 1 (plm09's FIRQ, which the 6801 lacks)
-; changes nothing.
+; the sim hooks' PLM_SETINT: interrupt n (0 SCI, 1 timer overflow, 2 output
+; compare, 3 input capture, 4 IRQ, 6 NMI) stores the handler in sim6801's
+; RAM vector at $FFF0 + 2n, which the I/O block's interrupt lines then
+; reach for IRQ and NMI; 5 (SWI) and 7 (reset) change nothing.
 	.TEXT
 	EXPORT	MAIN
 	IMPORT	TBEGIN,TEND,CHKA,CHKD,DONE
@@ -11,25 +11,37 @@ IO_INTCLR	EQU	$FF07		; release lines
 
 MAIN	LDX	#N_SET
 	JSR	TBEGIN
-	LDX	#ON_IRQ
-	CLRB
+	CLRB			; every number from 0 to 7, handler H0 + n
+SETN	LDX	#H0
+	ABX
+	PSHB
 	JSR	PLM_SETINT
-	LDX	#ON_NMI
-	LDAB	#2
-	JSR	PLM_SETINT
-	LDX	#ON_FIRQ
-	LDAB	#1
-	JSR	PLM_SETINT
-	LDD	$FFF8
+	PULB
+	INCB
+	CMPB	#8
+	BNE	SETN
+	LDD	$FFF0		; SCI
 	JSR	CHKD
-	FDB	ON_IRQ
-	LDD	$FFFC
+	FDB	H0
+	LDD	$FFF2		; timer overflow
 	JSR	CHKD
-	FDB	ON_NMI
-	LDD	$FFF6		; the 6801's timer overflow vector, where
-	JSR	CHKD		; the 6809 has FIRQ: untouched
-	FDB	0
+	FDB	H0+1
+	LDD	$FFF4		; output compare
+	JSR	CHKD
+	FDB	H0+2
+	LDD	$FFF6		; input capture
+	JSR	CHKD
+	FDB	H0+3
+	LDD	$FFF8		; IRQ: ON_IRQ
+	JSR	CHKD
+	FDB	H0+4
 	LDD	$FFFA		; SWI: untouched
+	JSR	CHKD
+	FDB	0
+	LDD	$FFFC		; NMI: ON_NMI
+	JSR	CHKD
+	FDB	H0+6
+	LDD	$FFFE		; reset: untouched
 	JSR	CHKD
 	FDB	0
 	CLR	HITS
@@ -54,6 +66,15 @@ MAIN	LDX	#N_SET
 	JSR	TEND
 	JMP	DONE
 
+; handlers H0 + n: one byte each but the IRQ (4) and NMI (6) ones, which
+; branch to theirs
+H0	RTI			; 0
+	RTI			; 1
+	RTI			; 2
+	RTI			; 3
+	BRA	ON_IRQ		; 4 (and 5)
+	BRA	ON_NMI		; 6 (and 7)
+
 ON_IRQ	INC	HITS
 	LDAA	#1
 	STAA	IO_INTCLR	; acknowledge the "device"
@@ -61,7 +82,6 @@ ON_IRQ	INC	HITS
 ON_NMI	INC	HITS
 	INC	HITS
 	RTI
-ON_FIRQ	RTI
 
 N_SET	.ASCIZ	"PLM_SETINT"
 

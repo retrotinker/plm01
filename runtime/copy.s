@@ -10,9 +10,11 @@
 ;
 ; RT_CDST is in .BSS (location counter 4), and a module that stores it
 ; must IMPORT it under .BSS (ld01 warns otherwise).  RT_COPY's three
-; words (RT_CDST and its own RT_CSRC and RT_CEND) are in fixed memory,
-; so RT_COPY isn't reentrant: an interrupt that copies while the
-; interrupted code is copying must save and restore them.
+; words (RT_CDST, RT_CSRC and RT_CEND) are in fixed memory, so RT_COPY
+; isn't reentrant: an interrupt that copies while the interrupted code is
+; copying must save and restore all three, which is why they are
+; exported.  plmc01's interrupt entries (RT_INTn) do that when the
+; INTERRUPT procedure may MOVE.
 	.TEXT
 	EXPORT	RT_COPY
 RT_COPY	STX	RT_CSRC
@@ -32,7 +34,7 @@ RT_COPY1	CPX	RT_CEND
 RT_COPY2	RTS
 
 	.BSS
-	EXPORT	RT_CDST
+	EXPORT	RT_CDST,RT_CSRC,RT_CEND
 RT_CDST	RMB	2		; the destination (set by the caller)
 RT_CSRC	RMB	2		; the source, while X is the destination
 RT_CEND	RMB	2		; source + count
