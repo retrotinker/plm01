@@ -1,9 +1,8 @@
 plm01: the milestones still to do (docs/DESIGN.md has the table)
 
-- M6: a 6303 code generation option (XGDX, AIM/OIM/EIM/TIM)
-  - RT_TIME's loop takes 4 * RT_TIMEK + 8 cycles on the HD6303 (6K + 10
-    on the 6801): another RT_TIMEK formula, or a 6303 RT_TIME
-- M7: Psion Organiser II target
+- M7: Psion Organiser II target (an HD6303: compile with --cpu 6303; its
+  hooks define RT_TIMEK EQU (RT_CYCLES100-6)/4, since RT_TIME's loop
+  takes 4 * RT_TIMEK + 8 cycles on the HD6303)
   (https://www.jaapsch.net/psion/pdffiles/shaw_using.pdf)
   (https://www.jaapsch.net/psion/manxp.htm)
 - M8: Epson HX-20 target
@@ -22,6 +21,16 @@ plm01: the milestones still to do (docs/DESIGN.md has the table)
     pushes I); uninitialized variables are zeros in the image (.DATA),
     which ROM-based targets may want in .BSS instead (the MC-10's
     cassette files carry them too)
+- HD6303 (M6 left these): the runtime is MC6801 code for both
+  processors, and no routine gains clearly from the HD6301's
+  instructions (RT_COPY's loop could keep the other pointer in D with
+  XGDX, but the byte copied needs A or B; RT_MUL16/RT_DIV16 keep their
+  operands on the stack; their bit loops might use AIM/OIM on stack
+  bytes after TSX, which is worth measuring), and a second libplm.a
+  would need a -L per CPU.  With --cpu 6303, a pushed word could be
+  XGDX/PSHX (one cycle less than PSHB/PSHA) where D is dead after it.
+  The sim hooks' RT_TIMEK is the 6801's, so run/time is skipped by
+  run6303: a sim6303 hooks variant would test TIME on the HD6303.
 - MC-10/Alice (M5 left these): the 4K machines without the RAM pack; the
   Alice 32/90 (another ROM: RAM vectors at $3200, EF9345 display) and
   the MCX-128's BASIC; a GETCH cursor; checking the Alice's clock (taken

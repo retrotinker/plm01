@@ -30,7 +30,8 @@ auto-increment and no PC-relative addressing, and `PSHX`/`PULX`, `ABX`,
 `TSX`/`TXS` (X = S+1), `MUL` (A×B) and 16-bit `LDD`/`STD`/`ADDD`/`SUBD`/
 `LSRD`/`ASLD` are the main help; there is no `CMPD` (only `SUBD` and
 `CPX`) and no `SEX`. The HD6301 adds `XGDX` (exchange D and X), `AIM`/`OIM`/
-`EIM`/`TIM` and `SLP`.
+`EIM`/`TIM` and `SLP`, which `--cpu 6303` uses since M6 (all but `SLP`:
+see [HD6301/6303 code](#hd63016303-code-m6)).
 
 **Code generation "A" (M3, M4, as built):** keep plm09's evaluation order and
 register use (BYTE in B, ADDRESS in D, right operand first), with
@@ -60,9 +61,9 @@ runtime/  the 6801 runtime for as01/ld01 (M2), built in place by make:
 tests/    run_tests.sh
           lex/*.plm+.tok  parse/*.plm+.ast  err/*.plm+.err (+ err/include/)
           rt/*.s+.out, rt/harness.s (M2)
-          run/*.plm+.out[+.rc][+.in] (+ run/include/) (M3, M4)
+          run/*.plm+.out[+.rc][+.in] (+ run/include/) (M3, M4; also run6303, M6)
           gen/exprgen.c (fuzz, M3; -n: no REENTRANT)
-          obj/NAME/main.plm + other modules + main.out[+.rc][+.in] (M4)
+          obj/NAME/main.plm + other modules + main.out[+.rc][+.in] (M4; also obj6303, M6)
           mc10/*.plm [+.out[+.in][+.rc]] [+.screen[+.keys]], mc10/obj/ (main.plm util.plm main.out main.screen),
           mc10/fakerom.s + fakerom.ld (the stand-in ROM) (M5)
 tools/    rpmdocs.py (the RPM's documentation patch: runtime paths to the installed runtime)
@@ -77,19 +78,19 @@ docs/     DESIGN.md  plmc01.md/.pdf  tex/footnotehyper.sty  man/plmc01.1
 
 | Target | Effect |
 |---|---|
-| `all` | builds `build/plmc01` with `-std=c11 -Wall -Wextra $(WERROR) $(CPPFLAGS) $(CFLAGS)` and `$(LDFLAGS)`; `CFLAGS` (default `-O2 -g`) and `LDFLAGS` can be replaced, as rpmbuild does, and `WERROR` (default `-Werror`) is emptied by the spec; `VERSION` (0.5.0) becomes `PLM01_VERSION`, printed by `--version`. Also `runtime`: `runtime/crtplm.o`, `runtime/libplm.a` (`RT_MODULES`) and `runtime/sim/libhooks.a` and `runtime/mc10/libhooks.a` (`HOOK_TARGETS`), in place, with `$(AS01)` and `$(AR01)` (default `as01`, `ar01`) |
+| `all` | builds `build/plmc01` with `-std=c11 -Wall -Wextra $(WERROR) $(CPPFLAGS) $(CFLAGS)` and `$(LDFLAGS)`; `CFLAGS` (default `-O2 -g`) and `LDFLAGS` can be replaced, as rpmbuild does, and `WERROR` (default `-Werror`) is emptied by the spec; `VERSION` (0.6.0) becomes `PLM01_VERSION`, printed by `--version`. Also `runtime`: `runtime/crtplm.o`, `runtime/libplm.a` (`RT_MODULES`) and `runtime/sim/libhooks.a` and `runtime/mc10/libhooks.a` (`HOOK_TARGETS`), in place, with `$(AS01)` and `$(AR01)` (default `as01`, `ar01`) |
 | `install` | copies `plmc01` to `$(DESTDIR)$(BINDIR)`, its man page to `$(DESTDIR)$(MANDIR)/man1`, and the runtime (`runtime/*.s`, `crtplm.o`, `libplm.a`, `vectors.ld`, and `sim/`, `mc10/` and `example/` with their sources and libraries) to `$(DESTDIR)$(DATADIR)/plm01/runtime`; `BINDIR` defaults to `$(PREFIX)/bin`, `MANDIR` to `$(PREFIX)/share/man`, `DATADIR` to `$(PREFIX)/share`, `PREFIX` to `/usr/local` |
 | `rpm`, `srpm` | `git archive` of the tag `v$(VERSION)` (HEAD if there is none yet; the same files as GitHub's release archive, the spec's `Source0`) to `build/rpm/SOURCES/plm01-$(VERSION).tar.gz`, and the documentation patch `plm01-$(VERSION)-datadir.patch`: `tools/rpmdocs.py` run on the files of `RPMDOCS` (README.md, docs/plmc01.md, docs/man/plmc01.1) in an unpacked copy of the tarball, which rewrites every `-Lruntime`, `-Sruntime/...`, `-I runtime` and `runtime/...` path to `$(rpm --eval %{_datadir})/plm01/runtime`, and swaps each `<!-- source-paths -->` block (`.\" source-paths` in the man page) for the `installed-paths` block before it, with `@RUNTIME@` filled in (it fails if a file doesn't change). Then (for `rpm`, after removing earlier builds' `RPMS` and `SRPMS`) `rpmbuild -ba`/`-bs plm01.spec` with `_topdir` `build/rpm`. The spec applies the patch, builds plmc01 and the runtime, rebuilds the PDF from the patched Markdown into the noarch `plm01-doc`, installs the runtime in `%{_datadir}/plm01/runtime`, and `%check` runs the suites that need nothing beyond mc6801-tools, sim6801, python3 and groff (all but xroar-mc10 and xroar-alice) |
-| `test` | runs the suites rt, man, lex, parse, err, run, obj, mc10, xroar-mc10, xroar-alice, fuzz (the xroar ones skip themselves without XRoar or the ROMs) |
-| `rt-test`, `man-test`, `lex-test`, `parse-test`, `err-test`, `run-test`, `obj-test`, `mc10-test`, `xroar-mc10-test`, `xroar-alice-test` | one suite each |
-| `fuzz-test N=200` | the fuzz suite with N seeds (the generator is built with `$(CC)`, which the Makefile exports) |
+| `test` | runs the suites rt, man, lex, parse, err, run, obj, mc10, xroar-mc10, xroar-alice, fuzz, run6303, obj6303, fuzz6303 (the xroar ones skip themselves without XRoar or the ROMs) |
+| `rt-test`, `man-test`, `lex-test`, `parse-test`, `err-test`, `run-test`, `obj-test`, `mc10-test`, `xroar-mc10-test`, `xroar-alice-test`, `run6303-test`, `obj6303-test` | one suite each |
+| `fuzz-test N=200`, `fuzz6303-test N=200` | the fuzz suite with N seeds (the generator is built with `$(CC)`, which the Makefile exports); `fuzz6303` with `--cpu 6303` |
 | `run F=x.plm` | compiles, assembles, links and runs one program (`tests/run_tests.sh one`), then prints its output and `rc=N` |
 | `docs` | build `docs/*.pdf` from the Markdown (pandoc + xelatex) |
 | `clean` | remove `build/` |
 
 **CI.** `.github/workflows/ci.yml`: `make test` with gcc and clang in a `fedora:44` container (make, the compiler, python3, groff and diffutils), with mc6801-tools' `as`, `ar` and `ld` directories (as01, ar01, ld01, objcopy01) and sim6801 built from their masters and put on PATH, so a change there that breaks plm01 shows; the xroar-mc10 and xroar-alice suites skip themselves there (no XRoar, no ROMs). Failing runs upload `build/tests/`.
 
-**Test runner.** `tests/run_tests.sh SUITE` runs one suite; man, lex, parse and err need only plmc01, python3 and groff. rt, run, obj, mc10, xroar-mc10, xroar-alice, fuzz and `one` look up as01, ld01, objcopy01 and sim6801 through `need_tools()` only when such a suite runs: from PATH, or `AS01=`, `LD01=`, `OBJCOPY01=`, `SIM6801=` (the Makefile exports them), failing with exit status 2 and the project's URL if one is missing; programs run in `sim6801 --io 0xFF00` (`SIMIO`). `compile_plm` and `link_prog` fail a test on any as01 or ld01 output. A run test's first lines may give options: `/* PLMCARGS: ... */` (line 1) to plmc01, `/* LDARGS: ... */` (lines 1-2) to ld01, `/* SIMARGS: ... */` (lines 1-3, M4) to sim6801; with `--vectors` among the compiler options the program is linked with `-Sruntime/vectors.ld` straight to S-records. (M3's `/* M4: ... */` skip lines and the obj suite's "not yet" went in M4.)
+**Test runner.** `tests/run_tests.sh SUITE` runs one suite; man, lex, parse and err need only plmc01, python3 and groff. rt, run, obj, mc10, xroar-mc10, xroar-alice, fuzz and `one` look up as01, ld01, objcopy01 and sim6801 through `need_tools()` only when such a suite runs: from PATH, or `AS01=`, `LD01=`, `OBJCOPY01=`, `SIM6801=` (the Makefile exports them), failing with exit status 2 and the project's URL if one is missing; programs run in `sim6801 --io 0xFF00` (`SIMIO`). M6: `run6303`, `obj6303` and `fuzz6303` call `cpu_6303()` (`CPUARGS=(--cpu 6303)` for plmc01, `SIMCPU=(-c 6303)` in `SIMIO`) and then the run, obj and fuzz suites, whose test names and `build/tests` files use `$SUITE`; with `CPUARGS` empty, `compile_plm` fails on any HD6301 line (`HD6301_OPS`) in the output. `fuzz N FIRST` (and `fuzz6303`) runs seeds FIRST to FIRST + N − 1. `compile_plm` and `link_prog` fail a test on any as01 or ld01 output. A run test's first lines may give options: `/* PLMCARGS: ... */` (line 1) to plmc01, `/* LDARGS: ... */` (lines 1-2) to ld01, `/* SIMARGS: ... */` (lines 1-3, M4) to sim6801; with `--vectors` among the compiler options the program is linked with `-Sruntime/vectors.ld` straight to S-records. (M3's `/* M4: ... */` skip lines and the obj suite's "not yet" went in M4.)
 
 ## Language subset (tiny core)
 **Source**
@@ -235,7 +236,7 @@ INTERRUPT entries and `--vectors` ([REENTRANT frames](#reentrant-frames-m4),
 - X is scratch: no value lives in X from one operand to the next, so every use of X loads it itself (`TSX`, `LDX base`, `LDX #V`, X = D) right before the instruction that needs it. That is what lets a stacked operand be reached by a `TSX` at the point of use.
 - For a binary operator: evaluate the right operand and push it (`push()`: `PSHB`, or `PSHB`/`PSHA`, so the word is big-endian at `0,X`/`1,X`), evaluate the left, then combine through `opnd_begin()` (`TSX`) / `op 0,X` (or `1,X` for a low byte) / `opnd_end()` (`drop_bytes()`: `INS` for a byte, `PULX` per word; both leave A, B and CC alone, so a compare's flags and the carry survive). When the right operand is a constant, or a variable of the operation's width at a fixed location, it is used directly as the instruction operand (`simple_operand`, `OPND_IMM`/`OPND_MEM`).
 - **Stack depth:** `depth` counts the bytes the current statement's code has pushed at the point being emitted; `push`, `pull`, `drop_bytes` and the few direct `PSHA`/`PULX` keep it. `gen_stmt` checks it is 0 before and after every statement (an internal error otherwise, so a broken balance shows at compile time). A stacked operand is on top (`0,X`), and a REENTRANT frame's variable at `TSX` / `op frame_offset+depth,X` (M4).
-- X = D is `PSHB`/`PSHA`/`PULX` (`d_to_x`) and D = X `PSHX`/`PULA`/`PULB` (`x_to_d`): no `TFR`/`XGDX` on the 6801, and the stack rather than a scratch word keeps them safe from interrupts (and reentrant).
+- X = D is `PSHB`/`PSHA`/`PULX` (`d_to_x`) and D = X `PSHX`/`PULA`/`PULB` (`x_to_d`): no `TFR`/`XGDX` on the 6801, and the stack rather than a scratch word keeps them safe from interrupts (and reentrant). Where the other register's old value is dead, the code calls `d_to_x_lose`/`x_to_d_lose`, which are `XGDX` with `--cpu 6303` (M6).
 - 16-bit AND/OR/XOR are done as an A part and a B part (`ANDA`/`ANDB`, `ORAA`/`ORAB`, `EORA`/`EORB`).
 - Each statement is preceded by its source line as a comment.
 
@@ -420,6 +421,131 @@ because it tracks `depth`.
   the run starts from reset; the entries' order checked), `run/org`
   (`--vectors` at `-T0x2000`), `rt/setint`.
 
+### HD6301/6303 code (M6)
+
+`--cpu 6301` or `6303` sets `CodegenOptions.hd6301` (codegen's `hd6301`);
+`6801`/`6803`, the default, leave the output exactly as before: the
+generated `.s` of every run, obj, mc10 and fuzz (seeds 1–500) program was
+compared byte for byte before and after M6.
+
+- **How as01 learns it:** the module starts with as01's `CPU 6301`
+  directive (before `.TEXT`; it must come before the first instruction),
+  so an HD6303 `.s` assembles with plain `as01`, as everything else in
+  the suites does, and can't be assembled for the 6801 by mistake. as01
+  writes revision byte 2 (`CPU hd6301` in `objdump01 -h`) in the object;
+  ld01 marks the executable for the HD6301 if any module is, and links
+  it with the MC6801 runtime and hooks (revision 0) and with 6801-only
+  modules without any message (checked: the run6303/obj6303 suites fail
+  on any ld01 output). So there is one runtime for both: it is MC6801
+  code, which the HD6301 runs.
+- **`XGDX`** (1 byte, 2 cycles on the HD6303, against 3 bytes and 11–12
+  cycles for `PSHB`/`PSHA`/`PULX` or `PSHX`/`PULA`/`PULB`): `d_to_x_lose()`
+  and `x_to_d_lose()` where the old value is dead (`gen_elem_x`'s computed
+  address, `gen_x_d`'s X = left for `/` and `MOD`, `MOD`'s remainder, `.X`
+  of a frame variable, a STACKPTR read, an ADDRESS DO CASE selector, the
+  6801 path of `frame_x` when CC must be kept); twice in a row it keeps D,
+  which the 6801 sequences had to push and pull: `frame_x()`'s long form
+  (`TSX`, `XGDX`, `ADDD #off`, `XGDX`, so `KEEP_D` costs nothing;
+  `KEEP_CC` still pushes D and CC, since `ADDD` changes CC and `TPA`
+  changes A), `based_x()` past 255 (`LDX base`, `XGDX`, `ADDD #off`,
+  `XGDX`), `stack_down()`/`stack_up()` for frames and argument lists of
+  more than `HD6301_STACK_LOOP` (12) bytes (`TSX`, `XGDX`, `SUBD`/`ADDD
+  #n`, `XGDX`, `TXS`: 7 bytes, 9 cycles, D kept; 12 bytes of `PULX` are 6
+  bytes and 24 cycles, 13 or more are at least as long), `gen_elem_addr()`
+  in a frame (`TSX`, `XGDX`, `TSX` for D = S + 1). Setting STACKPTR with
+  more targets after it gets D back with `DEX`, `XGDX`.
+- **`AIM`/`OIM`/`EIM`** (`gen_bit_assign()`, before `gen_expr` in
+  `S_ASSIGN`): a single target V and an expression `V op c` or `c op V`
+  (AND, OR, XOR, same type), V the same reference on both sides
+  (`same_expr()`: names, subscripts and members compared structurally, no
+  procedure call), not MEMORY or STACKPTR. One instruction per byte
+  whose mask isn't the identity (`$FF` for AND, 0 for OR and XOR); none
+  changing leaves it to the 6801 code. They have only direct and indexed
+  forms, and plm01's variables are relocatable `.DATA` (not `DPAGE`), so
+  `bit_reach()` finds: direct for a variable AT a number whose bytes are
+  in `$00`–`$FF` (`abs_address()` follows aliases; the forward `EQU` of
+  `M_X` is fine for as01), otherwise X as the 6801 code reaches V
+  (`frame_x`, `based_x` up to 255, `gen_elem_x`) or `LDX #V_X+off`
+  (`bit_setup()`, `bit_at(k)`). With `LDX #`, a BYTE is 6 bytes and 10
+  cycles against `LDAB`/`ANDB`/`STAB`'s 8 and 10, but an ADDRESS with
+  both bytes changing would be 9 bytes and 17 cycles against
+  `LDD`/`ANDA`/`ANDB`/`STD`'s 10 and 14, so that case is left alone. In a
+  frame (`TSX`, `AIM #m,off,X`: 4 bytes, 8 cycles, against 7 and 11), a
+  base, or a computed element (whose address the 6801 code computes
+  twice, around a push of the value) they always gain.
+- **`TIM`** (`gen_bit_test()`, first in `gen_cond_false`): `(V AND c) = 0`
+  or `<> 0` (0 on either side, c on either side of AND; `LBNE`/`LBEQ` to
+  the false label), when c's bits are in one byte of V (an ADDRESS mask
+  in one byte tests that byte), and `V AND c` alone, which tests bit 0
+  (`TIM #(c AND 1)`; a mask of 0 is always false, as the 6801 code
+  finds). The 6801 code is `LDAB`/`ANDB`/`CMPB #0` (or `LSRB`); for a
+  bare `V AND c` reached by `LDX #`, `LDX`/`TIM` would be as long, so
+  that case is left alone. `IF V THEN` alone (bit 0 of V) isn't changed:
+  `TIM` is no shorter than `LDAB`/`LSRB` anywhere.
+- **Flags:** AND, OR and XOR don't set PL/M's flags (only `+ - PLUS
+  MINUS SCL SCR DEC` call `save_flags()`), so the memory forms, which
+  change only N, Z and V, are safe; `RT_CC`/`RT_RES` are untouched as
+  before.
+- **`SLP` isn't used.** The compiler never waits for an interrupt: `HALT`
+  is `LBRA PLM_HALT` (after `CLI` when the module has INTERRUPT
+  procedures), and the hooks decide what halting means (the sim, mc10
+  and example hooks exit, none uses `WAI`). `SLP` stops the clock until
+  an interrupt, also a masked IRQ (sim6801 then goes on after the `SLP`),
+  where `WAI` stacks the registers and takes the interrupt; so a hooks
+  library for an HD6303 machine may use `SLP` in its `PLM_HALT` (a
+  low-power wait for interrupts in a loop), but the compiler has nothing
+  to replace.
+- **The runtime stays MC6801 code.** Its routines would gain little from
+  `XGDX` (`RT_DIV16` and `RT_MUL16` keep their operands on the stack; see
+  TODO), and a second library would need a `-L` per CPU. `RT_TIME`'s
+  loop takes 4 × `RT_TIMEK` + 8 cycles on the HD6303 (whatever the
+  program was compiled with), so hooks for an HD6303 machine (M7) define
+  `RT_TIMEK EQU (RT_CYCLES100-6)/4`. The sim hooks keep the 6801's
+  formula, which is why `run/time` has a `NOT-6303:` line.
+- **Tests:** `run6303`, `obj6303` and `fuzz6303` compile the run, obj and
+  fuzz programs with `--cpu 6303` and run them in `sim6801 -c 6303`, with
+  the same expected output; the default suites (run, obj, mc10, fuzz,
+  xroar) run on the MC6801, where an HD6301 opcode stops sim6801 with
+  status 125, and `compile_plm` also fails any default `.s` with a `CPU`,
+  `XGDX`, `SLP`, `AIM`, `OIM`, `EIM` or `TIM` line, as plm09's os9 suite
+  greps for `JSR`. `run/bitops` has every form (page zero through an
+  alias, extended, near and far frames, bases, computed elements and
+  members, one and two bytes, each `TIM` case, `WHILE`, a 13-byte frame,
+  STACKPTR among other targets, an ADDRESS DO CASE), with the same output
+  on both processors; its `HD6301-USES:` line makes run6303 check that the
+  code has `XGDX`, `AIM`, `OIM`, `EIM` and `TIM`. 3000 fuzz seeds passed
+  on the MC6801 and 6000 with `--cpu 6303`.
+
+**Measurements** (bytes of the module's `.TEXT`, from `objdump01 -h`;
+cycles of the whole run, runtime and hooks included, from `sim6801
+--cycles`; the fuzz programs averaged over seeds 1–200, by kind):
+
+| Program | Bytes, 6801 code | Bytes, `--cpu 6303` | Cycles, MC6801 | Cycles, 6801 code on HD6303 | Cycles, `--cpu 6303` on HD6303 |
+|--------------------------|---------:|---------:|---------:|---------:|---------:|
+| `reentrant` | 1223 | 1160 | 160240 | 136430 | 134312 |
+| `bigframe` | 2056 | 1522 | 111112 | 101574 | 59040 |
+| `muldiv` | 480 | 442 | 11272 | 10366 | 10182 |
+| `arith` | 506 | 506 | 1390 | 1367 | 1367 |
+| `structs` | 1453 | 1401 | 20810 | 19506 | 17586 |
+| `arrays` | 1036 | 1028 | 21009 | 19725 | 19555 |
+| `offsets` | 944 | 900 | 7125 | 6588 | 5978 |
+| `loops` | 782 | 782 | 15599 | 15116 | 15116 |
+| `bitops` | 1638 | 1201 | 6051 | 5585 | 4108 |
+| fuzz, average of 200 | 3475 | 3209 | 48857 | 43388 | 39898 |
+| fuzz, outer level (112) | 3127 | 3050 | 38983 | 35210 | 34711 |
+| fuzz, in a frame (31) | 3260 | 3167 | 75969 | 63983 | 63419 |
+| fuzz, behind `PAD` (57) | 4275 | 3545 | 53512 | 48258 | 37297 |
+
+The HD6303's shorter counts for many MC6801 instructions (`TSX`, `INX`,
+`ABX`, `ASLD`, `ADDD`, ... one cycle less or more) give the 6801 code
+2–15% on it; `--cpu 6303` adds 8% on average for the fuzz programs (size
+8%), 42% (size 26%) for `bigframe`, whose frames are past 255 bytes, 10%
+for `structs`, 26% for `bitops`, and nothing for programs without
+frames, element addresses, `/`, `MOD` or bit operations on variables
+(`arith`, `loops`). Pushing a word with `XGDX`/`PSHX` (5 + 2 cycles
+against `PSHB`/`PSHA`'s 8) would save one cycle per stacked operand and
+wasn't done.
+
 **Names in the output**
 - global variables `V_X`
 - variables and parameters of nested scope n: `Vn_X`
@@ -447,7 +573,7 @@ crtplm.o's `RT_START` saves the caller's S in `RT_ENTRYS`, loads S from `RT_STAC
 - `PLM_EXIT` (exit status in B; must not return)
 - `PLM_HALT`
 - `PLM_SETINT` (B = interrupt number 0–4 or 6, X = entry routine), only for programs with INTERRUPT procedures
-- `RT_CYCLES100` (cycles in 100 µs) and `RT_TIMEK`, only for programs using TIME
+- `RT_CYCLES100` (cycles in 100 µs) and `RT_TIMEK`, only for programs using TIME (on an HD6303 machine `(RT_CYCLES100-6)/4`)
 - one label per EXTERNAL procedure the program uses
 
 Other details:
@@ -459,6 +585,7 @@ Other details:
 **Driver options**
 - `-o FILE`
 - `-I DIR`
+- `--cpu 6801|6803|6301|6303` (M6; `CodegenOptions.hd6301`; an unknown processor is a usage error, exit status 2)
 - `--vectors` (main module only; M4)
 - `--tokens`, `--ast` (debug dumps, used by the golden tests)
 - `-h`
@@ -483,7 +610,7 @@ the installed one, `DATADIR/plm01/runtime`):
 
   - **No `,S` addressing:** `RT_MUL16` and `RT_DIV16` push their operands and reach them with `TSX` / `n,X` (re-done after each push, since X doesn't follow S); `RT_MUL16` ends with three `PULX`, the last of which gives back the left operand (cheaper than six `INS`, and it makes X preserved). Both are reentrant, as in plm09. `RT_DIV16` has no `CMPD`: it subtracts the divisor and adds it back when that borrows. The remainder never needs a 17th bit (it is at most the dividend's prefix).
   - **`RT_COPY` (no Y):** plm09 copied D bytes from X to Y. The 6801 has one index register, so only one pointer can live in a register: the source stays in X, and the caller stores the destination in the word `RT_CDST` (in `.BSS`, exported by `copy.o`; codegen `IMPORT`s `RT_CDST` under `.BSS` and `RT_COPY` under `.TEXT`). The loop swaps X between the source and the destination through `RT_CSRC`, and ends when X reaches `RT_CEND` = source + count (`CPX`; 46 cycles a byte), so a count of 0 copies nothing (plm09 required D > 0) and the pointers may wrap past `$FFFF`. A stack-based alternative was rejected: moving X into a stack slot other than the top needs `TSX`, which loses X. So `RT_COPY` isn't reentrant; M4's interrupt entries save the three words (`copy.o` exports `RT_CSRC` and `RT_CEND` too) when the INTERRUPT procedure may MOVE (see [Interrupts and the vector table](#interrupts-and-the-vector-table-m4)).
-  - **`RT_TIME`'s arithmetic:** per unit `LDX #RT_TIMEK` (3) + `RT_TIMEK` × (`DEX` 3 + `BNE` 3) + `NOP` (2) + `DECB` (2) + `BNE` (3) = 6 × `RT_TIMEK` + 10 cycles (MC6801 data sheet, as sim6801 counts them); the `NOP` makes it exactly 100 at 1 MHz with `RT_TIMEK` = 15. The hooks define `RT_TIMEK EQU (RT_CYCLES100-7)/6`, the nearest whole number to (`RT_CYCLES100` − 10) / 6, so a unit is within 3 cycles of `RT_CYCLES100` (exact when `RT_CYCLES100` − 10 is a multiple of 6); `RT_CYCLES100` must be at least 16. TIME(0) costs `TSTB` + `BEQ` + `RTS` = 10 cycles after the `JSR`, TIME(n) 10 + n units. The rt suite measures TIME(1), TIME(3) and TIME(255) minus TIME(0) with sim6801's cycle counter: 100, 300 and 25500 exactly. (plm09's 6809 loop gave 104 a unit.) **M6:** the HD6303 runs the loop in 4 × `RT_TIMEK` + 8 cycles (`DEX`, `NOP`, `DECB` 1 each), so a 6303 target needs its own `RT_TIMEK` formula or `RT_TIME`.
+  - **`RT_TIME`'s arithmetic:** per unit `LDX #RT_TIMEK` (3) + `RT_TIMEK` × (`DEX` 3 + `BNE` 3) + `NOP` (2) + `DECB` (2) + `BNE` (3) = 6 × `RT_TIMEK` + 10 cycles (MC6801 data sheet, as sim6801 counts them); the `NOP` makes it exactly 100 at 1 MHz with `RT_TIMEK` = 15. The hooks define `RT_TIMEK EQU (RT_CYCLES100-7)/6`, the nearest whole number to (`RT_CYCLES100` − 10) / 6, so a unit is within 3 cycles of `RT_CYCLES100` (exact when `RT_CYCLES100` − 10 is a multiple of 6); `RT_CYCLES100` must be at least 16. TIME(0) costs `TSTB` + `BEQ` + `RTS` = 10 cycles after the `JSR`, TIME(n) 10 + n units. The rt suite measures TIME(1), TIME(3) and TIME(255) minus TIME(0) with sim6801's cycle counter: 100, 300 and 25500 exactly. (plm09's 6809 loop gave 104 a unit.) **HD6303:** the same loop takes 4 × `RT_TIMEK` + 8 cycles there (`DEX`, `NOP`, `DECB` 1 each), so an HD6303 target's hooks define `RT_TIMEK EQU (RT_CYCLES100-6)/4` (the nearest whole number to (`RT_CYCLES100` − 8) / 4); the runtime itself is the same for both processors (see [HD6301/6303 code](#hd63016303-code-m6)).
 - `TARGET/hooks.s` → `TARGET/libhooks.a`, chosen by `-Lruntime/TARGET -lhooks`. Hooks export `RT_STACKTOP`, `RT_CYCLES100`, `RT_TIMEK` (as01 can't compute with an import, so the hooks compute it), `PLM_EXIT`, `PLM_HALT`, `PLM_SETINT` and their procedures (`PUTCH`, `PUTDEC`, `GETCH`, `EXIT`).
   - **The hook ABI** (plm09's): each argument pushed as a word, low byte first (`PSHB`, `PSHA`), left to right; the last also in D; the caller pops (plmc01's code: one `PULX` per argument, which keeps D); after `TSX` the return address is at `0,X` and the last argument at `2,X`, plm09's `2,S` offsets. Hooks may change A, B, X, CC.
   - **`sim`** (`sim6801 --io 0xFF00`, sim6809's address, clear of the vectors at `$FFF0`): `RT_STACKTOP` `$FF00` (stack from `$FEFF` down, just below the I/O block); `RT_CYCLES100` 100 (sim6801 counts data-sheet cycles; 100 per 100 µs is a 1 MHz E clock, as plm09 chose for sim6809); `PLM_EXIT` writes B to +2 (and loops, though sim6801 stops after that instruction); `PUTCH` +0, `GETCH` +1 (0 at end of input), `PUTDEC` `STD` +4/+5. `PLM_SETINT` (M4) stores X at `$FFF0 + 2B` for B = 0–4 or 6 (RAM in sim6801 without `--rom`; `PSHX`, `LDX #$FFF0`, `ASLB`, `ABX`, then the handler pulled into D and `STD 0,X`), and does nothing for 5 (SWI) or above 6. Only IRQ and NMI can happen in sim6801 (no on-chip peripherals). (M2 had kept plm09's 0 IRQ / 2 NMI as an interim.)
@@ -606,19 +733,20 @@ wins; sim6801 runs with `--rom 0xE000` (the I/O block at `$FF00` still
 works there).
 
 ## Simulator
-The tests run programs in sim6801 (https://github.com/retrotinker/sim6801, local clone `~/claude/sim6801`, with its own CLAUDE.md), a headless MC6801/6803 simulator (`-c 6301` for the HD6301/6303) split out of mc6801-tools at 2.3.0 and extended for plm01: with `--io BASE` it has sim6809's I/O block and exit statuses (the port's byte, 124 at the instruction limit, 125 for an illegal opcode, 2 for a usage error), interrupts and the cycle counter. A change there that plm01 needs is made, released and packaged in sim6801 first. The rt (M2), run and fuzz (M3) suites run their programs with `--io 0xFF00`, and the mc10 suite (M5) with `--io 0xFF00 --rom 0xE000` and a stand-in ROM loaded after the program; the cycle counter (+12..+15, latched by reading +12) times `RT_TIME`, and the interrupt lines (+6, +7) test `PLM_SETINT`.
+The tests run programs in sim6801 (https://github.com/retrotinker/sim6801, local clone `~/claude/sim6801`, with its own CLAUDE.md), a headless MC6801/6803 simulator (`-c 6301` for the HD6301/6303) split out of mc6801-tools at 2.3.0 and extended for plm01: with `--io BASE` it has sim6809's I/O block and exit statuses (the port's byte, 124 at the instruction limit, 125 for an illegal opcode, 2 for a usage error), interrupts and the cycle counter. A change there that plm01 needs is made, released and packaged in sim6801 first. The rt (M2), run and fuzz (M3) suites run their programs with `--io 0xFF00`, run6303, obj6303 and fuzz6303 (M6) with `-c 6303` too (sim6801's HD6303 counts, from the HD6301V1 data sheet), and the mc10 suite (M5) with `--io 0xFF00 --rom 0xE000` and a stand-in ROM loaded after the program; the cycle counter (+12..+15, latched by reading +12) times `RT_TIME`, and the interrupt lines (+6, +7) test `PLM_SETINT`.
 
 ## Test suites
 | Suite | Milestone | Contents |
 |---|---|---|
 | man | M1 | `docs/man/plmc01.1` formats without warnings (`groff -man -ww -z`) and names every option `plmc01 --help` lists |
 | lex, parse | M1 | `--tokens` / `--ast` golden files (4 and 16 programs) |
-| err | M1 | 206 programs that must fail; the `.err` file's first line is the expected message, with position; an optional first line `/* PLMCARGS: ... */` passes options (relative to the repository root, as in `include_dir`). M4 removed M3's `m4_*` tests, made `int_number` INTERRUPT 5 (SWI) and added `int_reset` (7) for the 6801's numbers, and un-skipped `opt_vectors_nonmain` |
+| err | M1 | 207 programs that must fail (M6 added `opt_cpu_bad`: `--cpu 6809`, a usage error); the `.err` file's first line is the expected message, with position; an optional first line `/* PLMCARGS: ... */` passes options (relative to the repository root, as in `include_dir`). M4 removed M3's `m4_*` tests, made `int_number` INTERRUPT 5 (SWI) and added `int_reset` (7) for the 6801's numbers, and un-skipped `opt_vectors_nonmain` |
 | rt | M2 | `tests/rt/X.s` + `X.out`: the runtime libraries called from 6801 assembly, assembled by as01 and linked by ld01 at `$0100` (any as01 or ld01 message fails), with `-Cplm ... -lhooks -lplm` if X exports `PLM_MAIN`, otherwise with `tests/rt/harness.s` (sim6801's `harness.inc` as an ld01 module: `TBEGIN`/`TEND`, `JSR CHKA` + `FCB`, `JSR CHKD` + `FDB`, `JMP DONE` exits with the number of failures) and `-lplm -lhooks`; run in `sim6801 --io 0xFF00`; stdout then `rc=N`. `muldiv` (22 edge cases, X kept by `RT_MUL16`), `misc` (`RT_COPY` with 0 and wrapping, `RT_PARITY`, `RT_TIME` to the cycle), `hooks` (crtplm + sim hooks through the ABI, the stack balanced at `$FEFE`), `setint` (`PLM_SETINT` for B = 0–7: the vectors `$FFF0`–`$FFFE` read back, SWI's and reset's untouched; then the I/O block's IRQ and NMI); then `runtime/example/hooks.s` must assemble and link in place of `-lhooks`. 5 tests |
-| run | M3, M4 | 41 complete programs (`tests/run/`), compiled by plmc01, assembled by as01, linked by ld01 at `$0100` with `-Lruntime -Lruntime/sim -Cplm ... -lhooks -lplm`, made S-records by objcopy01 (with `--vectors`: linked with `-Sruntime/vectors.ld` straight to S-records), run in `sim6801 --io 0xFF00` (`X.in` on stdin), stdout plus `rc=N` compared with `X.out` and `X.rc` (default 0); `/* PLMCARGS: ... */` (first line), `/* LDARGS: ... */` (first two) and `/* SIMARGS: ... */` (first three, M4) give compiler, ld01 and sim6801 options (`-T0x0100`: ld01 reads `-T0100` as octal). M3 added `offsets` (indexed offsets past 255, `ABX`/`MUL` subscripts, DO CASE tables) and `move`; `atabs`, `atio` and `time` got `-T0x0100`, `org` `-T0x2000`, and `time`'s comment the 6801's cycle counts. M4 un-skipped `reentrant`, `public`, `memory`, `interrupt` and `org`, and added `bigframe` (frames past 255 bytes: scalars, loop variables, elements, BASED views, structures, `.X`, operators, arguments; frames and argument lists over 16 bytes), `intvec` and `vectors`. **`interrupt`, adapted from plm09:** INTERRUPT 0 (IRQ) became 4 and 2 (NMI) 6; plm09's FIRQ procedure QUICK is gone (no FIRQ), and the NMI procedure does its work instead, counting unless a flag (LEAVE) makes it `GOTO RECOVER` as before. So "DISABLE masks IRQ and FIRQ" became IRQ only; "FIRQ, and both lines at once (FIRQ first)" became NMI (taken while disabled too) and both lines at once with NMI first (an ORDER variable, printed); "FIRQ from the timer during arithmetic (the FIRQ entry must save registers)" became NMI from the timer (period 500 instructions, since NMI can interrupt its own procedure, which takes some 300) during arithmetic, `SUM$TO` and a 40-byte MOVE, with IRQ disabled, the NMI procedure calling `SUM$TO` and doing a MOVE of its own (which fails without the entry's saving of RT_COPY's words: checked by disabling it); the IRQ parts (a CALLed interrupt procedure enabling interrupts, the timer IRQ sharing the REENTRANT `SUM$TO`, PLUS keeping the carry under interrupts) and NMI with GOTO out are unchanged. 22 values printed (plm09's 20, plus a third count of NMIs and ORDER) |
+| run | M3, M4, M6 | 42 complete programs (`tests/run/`), compiled by plmc01, assembled by as01, linked by ld01 at `$0100` with `-Lruntime -Lruntime/sim -Cplm ... -lhooks -lplm`, made S-records by objcopy01 (with `--vectors`: linked with `-Sruntime/vectors.ld` straight to S-records), run in `sim6801 --io 0xFF00` (`X.in` on stdin), stdout plus `rc=N` compared with `X.out` and `X.rc` (default 0); `/* PLMCARGS: ... */` (first line), `/* LDARGS: ... */` (first two) and `/* SIMARGS: ... */` (first three, M4) give compiler, ld01 and sim6801 options (`-T0x0100`: ld01 reads `-T0100` as octal). M3 added `offsets` (indexed offsets past 255, `ABX`/`MUL` subscripts, DO CASE tables) and `move`; `atabs`, `atio` and `time` got `-T0x0100`, `org` `-T0x2000`, and `time`'s comment the 6801's cycle counts. M4 un-skipped `reentrant`, `public`, `memory`, `interrupt` and `org`, and added `bigframe` (frames past 255 bytes: scalars, loop variables, elements, BASED views, structures, `.X`, operators, arguments; frames and argument lists over 16 bytes), `intvec` and `vectors`. M6 added `bitops` (the HD6301 forms; a `NOT-MC10:` line, since its page-zero variables at `$40`–`$43` are BASIC's on the MC-10) and gave `time` a `NOT-6303:` line. **`interrupt`, adapted from plm09:** INTERRUPT 0 (IRQ) became 4 and 2 (NMI) 6; plm09's FIRQ procedure QUICK is gone (no FIRQ), and the NMI procedure does its work instead, counting unless a flag (LEAVE) makes it `GOTO RECOVER` as before. So "DISABLE masks IRQ and FIRQ" became IRQ only; "FIRQ, and both lines at once (FIRQ first)" became NMI (taken while disabled too) and both lines at once with NMI first (an ORDER variable, printed); "FIRQ from the timer during arithmetic (the FIRQ entry must save registers)" became NMI from the timer (period 500 instructions, since NMI can interrupt its own procedure, which takes some 300) during arithmetic, `SUM$TO` and a 40-byte MOVE, with IRQ disabled, the NMI procedure calling `SUM$TO` and doing a MOVE of its own (which fails without the entry's saving of RT_COPY's words: checked by disabling it); the IRQ parts (a CALLed interrupt procedure enabling interrupts, the timer IRQ sharing the REENTRANT `SUM$TO`, PLUS keeping the carry under interrupts) and NMI with GOTO out are unchanged. 22 values printed (plm09's 20, plus a third count of NMIs and ORDER) |
 | fuzz | M3, M4 | `tests/gen/exprgen.c` random expression programs, checked against its independent C model of PL/M-80's typing rules; 200 seeds by default (`N=`). Half of its programs run inside a REENTRANT procedure (M4; M3 ran it with `-n`, which makes the same random draws but keeps everything at the outer level), and in two seeds out of three (by `seed % 3`, outside the random draws) those start with an unused `PAD` array of 236 bytes (the scalars straddle the 255-byte reach of an indexed offset) or 300 (all past it). 10000 seeds passed without the padding and 6000 with it |
 | mc10 | M5 | the MC-10 hooks in `sim6801 --io 0xFF00 --rom 0xE000` against the stand-in ROM (`tests/mc10/fakerom.s`, above), which checks the stack, the RAM vectors and the interrupt mask when the program returns: `tests/mc10/X.plm` with `X.out` (CR newlines, written with `printf '...\r'`; `X.in`, `X.rc`) linked at `$5000` (`hello`: `CLS`, `PUTCH`, LF as CR, `PUTDEC`, lower case; `builtins`; `halt` deep in calls; `input`: `GETCH`, `EXIT(7)`; `interrupt`: IRQ and NMI procedures through `$420C`/`$4212`, the `JMP`s read back, a program ending with interrupts enabled); then every run program with no `PLMCARGS`/`LDARGS`/`SIMARGS` line, no `.in` (GETCH would wait) and no `NOT-MC10:` line (only `intvec`, which writes the vectors at `$FFF0`), its `.out` with LF made CR (33); then `tests/mc10/obj` (two modules at `$6000`, `-A PROG=0x6000`, S9 entry checked). 39 tests |
 | xroar-mc10, xroar-alice | M5 | the tests/mc10 programs with an `X.screen` file (`hello`, `builtins`, `halt`, `input` with `X.keys`, and, only here, `tof`: 20 timer overflows counted by an INTERRUPT 1 procedure, and `time`: `TIME(100)` measured with the free-running counter, 8827 cycles) and tests/mc10/obj (`$6000`), as `.c10` files under XRoar 1.13 (`-machine mc10` / `alice`, `-bas` the ROM from `$MC10_ROM`/`$ALICE_ROM`, by default extracted from MAME's `/usr/share/mame/roms/mc10.zip`/`alice.zip` into `build/tests/roms`; skipped without XRoar or the ROM): `-run X.c10 [-type keys] -trap pc=0xE271 -trap-range 2 -trap-snap X.sna -trap-timeout 0 -timeout 60`. `$E271` is BASIC's command loop (after the reset code; it prints OK): its first trigger is the start-up, the second only when the program has returned to BASIC. `tools/mc10_screen.py` finds the screen in the snapshot 512 bytes before BASIC's RAM vectors (seven `RTI 0 0` and `JMP $EC2E`), which are only there if the hooks put them back; XRoar's snapshot keeps the internal 4K (chunk `RAM0`) and the pack (`RAM1`) apart. 7 tests each, the same `.screen` files for both machines |
+| run6303, obj6303, fuzz6303 | M6 | the run (41: all but `time`, which has a `NOT-6303:` line), obj (2) and fuzz (200 seeds; `N=`) programs compiled with `--cpu 6303` and run in `sim6801 -c 6303 --io 0xFF00`, with the same expected output; a run program's `HD6301-USES:` line lists instructions its code must contain (`bitops`: `XGDX AIM OIM EIM TIM`). 6000 fuzz seeds passed |
 | obj | M4 | programs of several modules (`tests/obj/NAME/`: `main.plm`, the main module, and others), each module compiled and assembled, linked by ld01 with the sim hooks at `$0100`, run in sim6801: `calls` (PUBLIC procedures with BYTE and ADDRESS arguments and results, a PUBLIC REENTRANT one recursing, a call back into the main module, a non-main module using hooks, MOVE, `*`, `/`, INITIAL and DATA) and `chain` (three modules, an exit status set in another module) |
 
 ## Milestones
@@ -629,7 +757,7 @@ The tests run programs in sim6801 (https://github.com/retrotinker/sim6801, local
 | M3 | Expressions and statements with codegen "A" (stack-depth tracking, `TSX`-based access): `src/codegen.c` rewritten for as01 (with ordinary, EXTERNAL and PUBLIC procedures), as01's reserved names checked by sema, the run and fuzz suites and `make run F=` back (M4 tests skipped, `exprgen -n`), contrib's Makefiles for mc6801-tools; version 0.3.0 | run suite (33 tests, 5 skipped for M4), fuzz (200 seeds in `make test`; 5000 checked); `make test` with zero warnings (gcc and clang) | done |
 | M4 | Procedures, REENTRANT frames (on the stack, `TSX` + depth, no frame pointer; frames past 255 bytes), programs of several modules, INTERRUPT procedures numbered by the 6801's vector table (sema, `RT_INTn` saving the flags and RT_COPY's words, `PLM_SETINT` in the sim hooks), `--vectors` with an ld01 script `runtime/vectors.ld` (installed); the obj suite in `make test`, the run suite's M4 tests, the fuzz suite's REENTRANT half; version 0.4.0 | run suite (41 tests), obj (2), err (206), fuzz (200 seeds in `make test`; 10000 checked, 6000 with padded frames); `make test` with zero warnings (gcc and clang); `make rpm` and rpmlint | done |
 | M5 | MC-10 (16K RAM pack) and Alice targets: `runtime/mc10` (one library for both, on the ROMs' `POLCAT`, `CHROUT`, screen clear and RAM vectors; BASIC's stack; back to BASIC; `CLS`), load address `$5000`, `.c10` cassette files via objcopy01, the mc10 suite with a stand-in ROM in sim6801, the xroar-mc10 and xroar-alice suites on the real ROMs, `tools/mc10_screen.py`, contrib's `TARGET=mc10`; version 0.5.0 | mc10 (39 tests), xroar-mc10 and xroar-alice (7 each, on MAME's ROMs here; skipped in CI); `make test` with zero warnings (gcc and clang); `make rpm` and rpmlint | done |
-| M6 | A 6303 code generation option (`XGDX` etc.) | the suites with it | |
+| M6 | `--cpu 6303` (6301, 6303; 6801, 6803 the default): HD6301 code with as01's `CPU 6301` directive, `XGDX` for D/X moves, `AIM`/`OIM`/`EIM` for a variable ANDed, ORed or XORed with a constant, `TIM` for IF/WHILE bit tests; the runtime stays MC6801 code; the run6303, obj6303 and fuzz6303 suites in `sim6801 -c 6303`, a check that default output has no HD6301 instruction; version 0.6.0 | run6303 (41), obj6303 (2), fuzz6303 (200 in `make test`; 6000 checked), the default output of every run, obj, mc10 and fuzz program unchanged; `make test` with zero warnings; `make rpm` and rpmlint | done |
 | M7 | Psion Organiser II target | | |
 | M8 | Epson HX-20 target | | |
 | later | Codegen "B": a temporary pool | the suites, and code size | |
@@ -647,7 +775,7 @@ in plm09's DESIGN.md and in the git history up to the fork.
 - **Size:** M3 made no attempt at optimization beyond plm09's (simple operands used directly, constant offsets folded, `ABX`/`MUL` for BYTE subscripts). Commutative operators still push their right operand when only the left one is simple (`TOTAL + I` pushes I), and uninitialized variables are stored in the image as zeros (`.DATA`); code generation "B" and ROM-based targets will want both looked at (the MC-10's cassette files carry those zeros too).
 
 ## Verification (end-to-end)
-- `make && make test` builds plmc01 without warnings and the runtime, and runs the rt, man, lex, parse, err, run, obj, mc10, xroar-mc10, xroar-alice and fuzz suites (the xroar ones need XRoar and the ROMs).
+- `make && make test` builds plmc01 without warnings and the runtime, and runs the rt, man, lex, parse, err, run, obj, mc10, xroar-mc10, xroar-alice, fuzz, run6303, obj6303 and fuzz6303 suites (the xroar ones need XRoar and the ROMs).
 - `make rpm`, then `rpmlint -r plm01.rpmlintrc` on the RPMs and the spec: 0 errors, 0 warnings.
 - `make docs` rebuilds the manual.
 

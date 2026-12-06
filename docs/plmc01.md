@@ -18,10 +18,10 @@ programming language of the late 1970s, for the Motorola MC6801/6803 and
 the Hitachi HD6301/6303. plm01 is a fork of
 [plm09](https://github.com/retrotinker/plm09), a PL/M-80 compiler for the
 6809, made from plm09 0.7.0-3 (commit `c0b93fad8905`), and it is **in
-development**: this manual describes version 0.5.0, the end of milestone
-**M5, the MC-10 and Alice targets**.
+development**: this manual describes version 0.6.0, the end of milestone
+**M6, code for the HD6301/6303**.
 
-**What works at M5.** The front end, carried over from plm09: the lexer
+**What works at M6.** The front end, carried over from plm09: the lexer
 (with `$INCLUDE`), the parser (with LITERALLY substitution) and the
 semantic checks (declarations, types, PL/M-80's typing rules, procedures,
 recursion, labels, structures, BASED variables, AT, INITIAL and DATA). It
@@ -42,9 +42,12 @@ suites' programs and the `fuzz` suite's random programs run in sim6801
 with the results plm09 gives on the 6809. And (M5) the first machines:
 the **Tandy MC-10** with its 16K RAM pack and the **Matra & Hachette
 Alice**, under their Micro Color BASIC, with cassette files written by
-objcopy01 (see [Running on an MC-10 or Alice]).
+objcopy01 (see [Running on an MC-10 or Alice]). And (M6) `--cpu 6303`,
+code that uses the **Hitachi HD6301/6303's own instructions** (`XGDX`,
+`AIM`, `OIM`, `EIM`, `TIM`) for programs that only run on one (see
+[HD6301/6303 code]).
 
-**What doesn't yet.** The other targets and the 6303's instructions:
+**What doesn't yet.** The other targets:
 
 | Milestone | Contents |
 |---|---|
@@ -53,7 +56,7 @@ objcopy01 (see [Running on an MC-10 or Alice]).
 | M3 (done) | expressions and statements on the 6801 (code generation "A": the hardware stack, with the stack depth tracked at compile time and data reached through `TSX`), and the `run` (without REENTRANT) and `fuzz` suites |
 | M4 (done) | procedures, REENTRANT stack frames, programs of several modules (`obj` suite), INTERRUPT procedures with the 6801's vector table and `--vectors` |
 | M5 (done) | the TRS-80 MC-10 (with the 16K RAM pack) and the Matra Alice: hooks on the ROM's routines and RAM vectors, `.c10` cassette files written by objcopy01, a stand-in ROM in sim6801 (`mc10` suite), screen tests under XRoar (`xroar-mc10`, `xroar-alice`) |
-| M6 | a 6303 code generation option (`XGDX` and the HD6301's other instructions) |
+| M6 (done) | `--cpu 6303`: code generation for the HD6301/6303, with `XGDX`, `AIM`, `OIM`, `EIM` and `TIM`; the `run6303`, `obj6303` and `fuzz6303` suites in `sim6801 -c 6303` |
 | M7 | the Psion Organiser II |
 | M8 | the Epson HX-20 |
 | later | code generation "B": a pool of temporaries, as an optimization |
@@ -211,6 +214,7 @@ plmc01 [options] file.plm
 |---|---|
 | `-o FILE` | Write the assembly to *FILE*. The default is standard output. It is MC6801 code, as01 source of an object module for ld01 (see [Generated code]). |
 | `-I DIR` | Also look for `$INCLUDE` files in *DIR*, after the including file's directory. May be given more than once; the directories are searched in order. See [INCLUDE]. |
+| `--cpu CPU` | The processor: `6801` or `6803` (the default) for MC6801 code, which runs on every 6801 and HD6301; `6301` or `6303` for code that uses the HD6301/6303's own instructions too, and so runs only on those (see [HD6301/6303 code]). Any other *CPU* is a usage error. |
 | `--vectors` | Also emit the vector table, `$FFF0`--`$FFFF`, with the reset vector and the entries of any INTERRUPT procedures, for programs that run from ROM or straight from reset; link it with the ld01 script `vectors.ld` from the runtime directory, which places the table (see [The vector table]). Only for the main module. |
 | `--tokens` | Print the token stream and stop. See [Inspecting the compiler's view]. |
 | `--ast` | Print the syntax tree and stop. |
@@ -228,7 +232,7 @@ plmc01 treats them as unknown options.
 |---|---|
 | 0 | Success. Any warnings are still printed. |
 | 1 | Compilation error, or a file couldn't be read or written. If `-o` was given and writing failed, or an error was found while the output was being written, the partial output file is removed. |
-| 2 | Bad usage, for example no input file or an unknown option. |
+| 2 | Bad usage, for example no input file, an unknown option, or an unknown processor: `plmc01: unknown processor '6809' for --cpu (6801, 6803, 6301 or 6303)`. |
 
 # The language
 
@@ -1547,8 +1551,12 @@ preserve):
   whenever `RT_CYCLES100` − 10 is a multiple of 6, as at 1 MHz
   (`RT_CYCLES100` = 100, `RT_TIMEK` = 15: 100 cycles), and within 3 cycles
   otherwise. The call adds 10 cycles (`TSTB`, `BEQ`, `RTS`) besides its
-  `JSR`. The HD6301/6303 runs the same loop in 4 × `RT_TIMEK` + 8 cycles,
-  so a 6303 target will need its own `RT_TIMEK` (M6).
+  `JSR`. The HD6301/6303 runs the same loop in 4 × `RT_TIMEK` + 8 cycles
+  (`DEX`, `NOP` and `DECB` take one cycle there), whichever `--cpu` the
+  program was compiled with, so hooks for an HD6303 machine define
+  `RT_TIMEK EQU (RT_CYCLES100-6)/4` instead, the nearest whole number to
+  (`RT_CYCLES100` − 8) / 4. The `sim` hooks are the MC6801's: under
+  `sim6801 -c 6303` a unit of `TIME` is 68 cycles, not 100.
 * **`RT_PARITY`** is the PARITY built-in (the 8080's P flag).
 
 ## The hooks provided
@@ -1834,9 +1842,11 @@ XRoar (`xroar-mc10`, `xroar-alice`): see [Testing].
 
 Since M3, plmc01 writes MC6801 assembly for as01 (mc6801-tools 2.3.0 or
 later): one object module per source file, which ld01 links with the
-start-up code, the runtime and the hooks. It uses only MC6801/6803
-instructions, so it runs on the HD6301/6303 too. REENTRANT and INTERRUPT
-procedures and `--vectors` came with M4.
+start-up code, the runtime and the hooks. By default it uses only
+MC6801/6803 instructions, so it runs on the HD6301/6303 too; with
+`--cpu 6303` (M6) it uses the HD6301's own instructions where they pay
+(see [HD6301/6303 code]). REENTRANT and INTERRUPT procedures and
+`--vectors` came with M4.
 
 ## Layout
 
@@ -2297,6 +2307,141 @@ RT_INT4
   No as01 option is needed for undefined names (the tests assemble
   without `-u`).
 
+## HD6301/6303 code
+
+The Hitachi HD6301 (and the HD6303, the same processor without the
+internal ROM) runs every MC6801 instruction, so plmc01's default output
+runs on it unchanged. `--cpu 6303` (or `6301`) is an **optimization**
+for programs that only run on one, such as the Psion Organiser II's
+(M7): the code then uses the HD6301's own instructions where they make it
+shorter or faster, and the module starts with as01's `CPU 6301`
+directive, so it assembles without `as01 -c 6301`:
+
+```
+; generated by plmc01 from flags.plm (main module, for as01 and ld01)
+        CPU     6301            ; the HD6301/6303's instructions too
+        .TEXT
+```
+
+as01 records the processor in the object (`objdump01 -h` shows
+`CPU hd6301`), and ld01 marks the executable for the HD6301 when any of
+its modules is; it links such a module with the runtime and the hooks,
+which are MC6801 code (the HD6301 runs them), and with modules compiled
+for either processor, without a message. In sim6801, such a program needs
+`-c 6303` (`-c 6301`): under the default MC6801 an HD6301 instruction is
+an illegal opcode (exit status 125).
+
+* **`XGDX`** (exchange D and X; 1 byte, 2 cycles) replaces the 6801's
+  moves through the stack (X = D as `PSHB`/`PSHA`/`PULX`, D = X as
+  `PSHX`/`PULA`/`PULB`: 3 bytes, 12 or 11 cycles on the HD6303) wherever
+  the other register's old value isn't needed: an element's address from
+  D (computed subscripts), the operands of `/` and `MOD` (X = left, D =
+  right) and `MOD`'s remainder, an address in a REENTRANT frame (`.X`),
+  STACKPTR, an ADDRESS DO CASE selector. Twice in a row it keeps D: X =
+  S + 1 + offset for a REENTRANT variable past 255 bytes (`TSX`, `XGDX`,
+  `ADDD #offset`, `XGDX`), a BASED variable's constant offset past 255
+  (`LDX base`, `XGDX`, `ADDD #offset`, `XGDX`), and a frame of more than
+  12 bytes made or dropped with a computed S (`TSX`, `XGDX`,
+  `SUBD`/`ADDD #n`, `XGDX`, `TXS`: 7 bytes and 9 cycles, keeping the
+  result in D, where the 6801 code pushes and pulls two bytes at a time
+  up to 16 bytes and needs 11 to 17 bytes beyond).
+* **`AIM`, `OIM`, `EIM`** (AND, OR, exclusive-OR an immediate mask into a
+  byte of memory) for an assignment `V = V AND constant` (`OR`, `XOR`;
+  the constant may come first), where V is the same variable, element or
+  member on both sides (with no procedure call in a subscript): one
+  instruction per byte that changes (an ADDRESS ANDed with `0FF00H`
+  changes one), with no accumulator, where the 6801 code loads, combines
+  and stores (and, for a computed subscript, computes the address twice).
+  These instructions have only direct and indexed forms: a variable AT a
+  page-zero address is used directly (`OIM #$10,M_PORT2`, the on-chip
+  ports), any other through X, as the 6801 code reaches it (`LDX #V_X`,
+  `TSX` for a REENTRANT variable, the base for a BASED one, the element's
+  address). An ADDRESS variable reached by `LDX #` whose two bytes both
+  change is left to the 6801 code, which is faster there.
+* **`TIM`** (test the bits a mask selects) for `IF` and `WHILE` conditions
+  `(V AND constant) <> 0` and `= 0` (either way round), when the
+  constant's bits are in one byte of V, and `V AND constant` alone (its
+  bit 0, as `IF` tests), except for a variable reached by `LDX #`, where
+  `LDAB`/`ANDB`/`LSRB` is as short.
+
+AND, OR and XOR don't change PL/M's flags (see [The flags: CARRY, ZERO,
+SIGN, PARITY, SCL, SCR and DEC](#flags)), so the memory forms keep them
+as the 6801 code does. `SLP` isn't used: `HALT` is the hooks' `PLM_HALT`
+(see [The hooks provided]), and a hooks library for an HD6303 machine
+may sleep there if that is what stopping means on it.
+
+For this program,
+
+```
+FLAGS: DO;
+DECLARE PORT2 BYTE AT (3), (MODE, I) BYTE, V(8) BYTE, W ADDRESS;
+PORT2 = PORT2 OR 10H;
+MODE = MODE AND 0FEH;
+V(I) = V(I) XOR 80H;
+IF (MODE AND 4) <> 0 THEN W = W MOD 10;
+END FLAGS;
+```
+
+`plmc01 --cpu 6303` writes (statements' comments left out)
+
+```
+PLM_MAIN
+        OIM     #$10,M_PORT2
+        LDX     #V_MODE
+        AIM     #$FE,0,X
+        LDAB    V_I
+        LDX     #V_V
+        ABX
+        EIM     #$80,0,X
+        LDX     #V_MODE
+        TIM     #$04,0,X
+        LBEQ    L1
+        LDD     V_W
+        XGDX
+        LDD     #$000A
+        LBSR    RT_DIV16
+        XGDX
+        STD     V_W
+L1
+        RTS
+```
+
+where the default MC6801 code is 22 bytes longer (64 bytes against 42): `LDAB M_PORT2`,
+`ORAB #$10`, `STAB M_PORT2` for the first line, the element's address
+computed twice around a `PSHB`/`PULB` for the third, `LDAB`/`ANDB`/
+`CMPB #$00` for the test, and `PSHB`/`PSHA`/`PULX` and `PSHX`/`PULA`/
+`PULB` for the `XGDX`s.
+
+**What it gains**, in bytes of the module's code (`.TEXT`, as
+`objdump01 -h` gives it) and in cycles (`sim6801 --cycles`, the whole run
+with the runtime and hooks): the default output on the MC6801 and on the
+HD6303 (`sim6801 -c 6303`), and the `--cpu 6303` output on the HD6303:
+
+| Program | Bytes, 6801 code | Bytes, `--cpu 6303` | Cycles, MC6801 | Cycles, 6801 code on HD6303 | Cycles, `--cpu 6303` on HD6303 |
+|--------------------------|---------:|---------:|---------:|---------:|---------:|
+| `reentrant` | 1223 | 1160 | 160240 | 136430 | 134312 |
+| `bigframe` | 2056 | 1522 | 111112 | 101574 | 59040 |
+| `muldiv` | 480 | 442 | 11272 | 10366 | 10182 |
+| `arith` | 506 | 506 | 1390 | 1367 | 1367 |
+| `structs` | 1453 | 1401 | 20810 | 19506 | 17586 |
+| `arrays` | 1036 | 1028 | 21009 | 19725 | 19555 |
+| `offsets` | 944 | 900 | 7125 | 6588 | 5978 |
+| `loops` | 782 | 782 | 15599 | 15116 | 15116 |
+| `bitops` | 1638 | 1201 | 6051 | 5585 | 4108 |
+| fuzz, average of 200 | 3475 | 3209 | 48857 | 43388 | 39898 |
+| fuzz, outer level (112) | 3127 | 3050 | 38983 | 35210 | 34711 |
+| fuzz, in a frame (31) | 3260 | 3167 | 75969 | 63983 | 63419 |
+| fuzz, behind `PAD` (57) | 4275 | 3545 | 53512 | 48258 | 37297 |
+
+`reentrant` and `bigframe` are REENTRANT procedures (`bigframe`'s frames
+are past 255 bytes), `muldiv` and `arith` arithmetic, `structs`,
+`arrays` and `offsets` computed subscripts, `bitops` the bit operations;
+the fuzz suite's programs are averaged over seeds 1–200 (those behind
+`PAD` have their scalars partly or wholly past 255 bytes). Programs
+without frames, `/`, `MOD` or bit operations on variables, such as
+`arith` and `loops`, are the same either way: the HD6303's shorter
+counts for many 6801 instructions are what they gain.
+
 # Inspecting the compiler's view
 
 `--tokens` prints each token with its line and column. Numbers are shown with
@@ -2344,15 +2489,16 @@ listing has each statement's source line as a comment before its code.
 | `rt` | the runtime routines and the sim6801 hooks, called from 6801 assembly (`tests/rt/`), assembled by as01, linked by ld01 at `$0100` and run in `sim6801 --io 0xFF00`, with hand-checked results: `RT_MUL16` and `RT_DIV16` against a table of edge cases, `RT_COPY`, `RT_PARITY`, `RT_TIME`'s delay to the cycle (with the I/O block's cycle counter), the hooks used through `crtplm.o` as compiled code uses them, and `PLM_SETINT` (every interrupt number's vector, and IRQ and NMI with the simulator's interrupts); and the `runtime/example` template must assemble and link |
 | `man` | the man page `docs/man/plmc01.1` formats without groff warnings and names every option `plmc01 --help` lists |
 | `lex`, `parse` | `--tokens` and `--ast` output for every number form, every keyword, precedence, dangling `ELSE` and nested procedures, against golden files (4 and 16 programs) |
-| `err` | 206 programs that must fail, each with the expected message and position |
-| `run` | complete programs (`tests/run/`, 41) compiled, assembled by as01, linked by ld01 at `$0100` with the sim hooks (with `--vectors`, by `vectors.ld` straight to S-records) and run in `sim6801 --io 0xFF00`, with their output and exit status compared (`X.out`, `X.rc`; `X.in` is the input); a first line `/* PLMCARGS: ... */` gives compiler options, a `/* LDARGS: ... */` line ld01 options, and a `/* SIMARGS: ... */` line sim6801 options. Among them: REENTRANT procedures (recursion, indirect recursion, the manual's examples, frames past the 255-byte reach of an indexed offset in `bigframe`), INTERRUPT procedures on IRQ and NMI from the simulator's lines and timer (interrupting arithmetic, MOVE and a REENTRANT procedure the handler also uses, with the flags kept, and NMI leaving with GOTO) in `interrupt`, the on-chip interrupts 0 to 3 (which sim6801 can't raise: their vectors, and their entries run through IRQ's vector) in `intvec`, and `--vectors` with the vectors in ROM and the run started from reset in `vectors` |
+| `err` | 207 programs that must fail, each with the expected message and position (or, for `opt_cpu_bad`, the usage error) |
+| `run` | complete programs (`tests/run/`, 42) compiled, assembled by as01, linked by ld01 at `$0100` with the sim hooks (with `--vectors`, by `vectors.ld` straight to S-records) and run in `sim6801 --io 0xFF00`, with their output and exit status compared (`X.out`, `X.rc`; `X.in` is the input); a first line `/* PLMCARGS: ... */` gives compiler options, a `/* LDARGS: ... */` line ld01 options, and a `/* SIMARGS: ... */` line sim6801 options. Among them: REENTRANT procedures (recursion, indirect recursion, the manual's examples, frames past the 255-byte reach of an indexed offset in `bigframe`), INTERRUPT procedures on IRQ and NMI from the simulator's lines and timer (interrupting arithmetic, MOVE and a REENTRANT procedure the handler also uses, with the flags kept, and NMI leaving with GOTO) in `interrupt`, the on-chip interrupts 0 to 3 (which sim6801 can't raise: their vectors, and their entries run through IRQ's vector) in `intvec`, and `--vectors` with the vectors in ROM and the run started from reset in `vectors`. The output must have no HD6301 instruction (or `CPU` line) in it, which this suite, `obj`, `mc10` and `fuzz` check besides running it on the MC6801 |
 | `obj` | programs of several modules (`tests/obj/NAME/`: `main.plm`, the main module, and others), each module compiled and assembled, all linked by ld01 with the sim hooks and run: PUBLIC procedures (a REENTRANT one recursing), calls back into the main module, a chain through three modules, an exit status set in another module |
-| `mc10` | the MC-10 hooks in sim6801 (`--rom 0xE000`), with `tests/mc10/fakerom.s`, a stand-in for the ROM loaded after the program: the ROM routines the hooks call (writing to the I/O block, CR unchanged), its vectors through RAM at `$4200`, and a fake `EXEC` that calls the program on a BASIC-like stack and checks that it comes back with that stack, BASIC's RAM vectors put back and interrupts masked (exit status 99, 98 or 97 if not). It runs `tests/mc10/X.plm` with `X.out` (CR newlines; `X.in`, `X.rc`), linked at `$5000`: `CLS`, `PUTCH`, `PUTDEC`, `GETCH`, `HALT` deep in calls, `EXIT`, the built-ins, IRQ and NMI procedures through the RAM vectors; then the `run` programs that need no options or input (33; a `NOT-MC10:` line excludes one), with their newlines made CR; then `tests/mc10/obj`, two modules linked at `$6000` |
+| `mc10` | the MC-10 hooks in sim6801 (`--rom 0xE000`), with `tests/mc10/fakerom.s`, a stand-in for the ROM loaded after the program: the ROM routines the hooks call (writing to the I/O block, CR unchanged), its vectors through RAM at `$4200`, and a fake `EXEC` that calls the program on a BASIC-like stack and checks that it comes back with that stack, BASIC's RAM vectors put back and interrupts masked (exit status 99, 98 or 97 if not). It runs `tests/mc10/X.plm` with `X.out` (CR newlines; `X.in`, `X.rc`), linked at `$5000`: `CLS`, `PUTCH`, `PUTDEC`, `GETCH`, `HALT` deep in calls, `EXIT`, the built-ins, IRQ and NMI procedures through the RAM vectors; then the `run` programs that need no options or input (33; a `NOT-MC10:` line excludes `intvec` and `bitops`), with their newlines made CR; then `tests/mc10/obj`, two modules linked at `$6000` |
 | `xroar-mc10`, `xroar-alice` | the `tests/mc10` programs that have an `X.screen` file, and `tests/mc10/obj`, as cassette files on an emulated MC-10 or Alice with its real ROM (XRoar; `$MC10_ROM`, `$ALICE_ROM`: the ROM file or MAME's zip, by default `/usr/share/mame/roms/mc10.zip` and `alice.zip`; skipped without XRoar or the ROM). XRoar's `-run` attaches each and types `CLOADM:EXEC`, then `X.keys` if there is one; when the program has returned to BASIC, XRoar takes a snapshot, and `tools/mc10_screen.py` decodes the text screen for comparison with `X.screen`. Besides the sim6801 programs' screens, `tof` (a timer overflow INTERRUPT procedure) and `time` (`TIME(100)` timed with the 6803's free-running counter) run only here |
 | `fuzz` | 200 random programs (`make fuzz-test N=...` for another number) from `tests/gen/exprgen.c`, which writes expressions over BYTE and ADDRESS variables, arrays, structures and BASED variables, conversions, the built-ins and the flags, iterative DO and DO CASE, and computes the expected output with its own C model of PL/M-80's rules; half of them run inside a REENTRANT procedure, with the scalars on the stack, and two out of three of those behind a 236- or 300-byte array, so that the scalars are partly or wholly out of an indexed offset's reach |
+| `run6303`, `obj6303`, `fuzz6303` | the `run`, `obj` and `fuzz` programs compiled with `--cpu 6303` and run in `sim6801 -c 6303 --io 0xFF00`, with the same expected output (`make fuzz6303-test N=...`); a `NOT-6303:` line leaves a run program out (only `time`: the sim hooks' `RT_TIMEK` is the MC6801's), and an `HD6301-USES:` line lists instructions its code must contain (`bitops`: `XGDX AIM OIM EIM TIM`) |
 
 Any as01 or ld01 message (a warning) fails a test. `rt`, `run`, `obj`,
-`mc10` and `fuzz` need mc6801-tools (as01, ld01, objcopy01) and sim6801,
+`mc10`, `fuzz` and the three 6303 suites need mc6801-tools (as01, ld01, objcopy01) and sim6801,
 from PATH or `AS01=`, `LD01=`, `OBJCOPY01=` and `SIM6801=`; `xroar-mc10`
 and `xroar-alice` also XRoar and the ROMs; the others need only plmc01,
 python3 and groff:
@@ -2364,13 +2510,16 @@ rt: 5 passed, 0 failed
 man: 1 passed, 0 failed
 lex: 4 passed, 0 failed
 parse: 16 passed, 0 failed
-err: 206 passed, 0 failed
-run: 41 passed, 0 failed
+err: 207 passed, 0 failed
+run: 42 passed, 0 failed
 obj: 2 passed, 0 failed
 mc10: 39 passed, 0 failed
 xroar-mc10: 7 passed, 0 failed
 xroar-alice: 7 passed, 0 failed
 fuzz: 200 passed, 0 failed
+run6303: 41 passed, 0 failed
+obj6303: 2 passed, 0 failed
+fuzz6303: 200 passed, 0 failed
 ```
 
 Without XRoar, or without a ROM, those two suites say so and pass, as
@@ -2382,8 +2531,9 @@ xroar-mc10: no ROM at /usr/share/mame/roms/mc10.zip (set MC10_ROM; skipped)
 
 On a mismatch the runner prints a diff and leaves the outputs, and every
 intermediate file (`.s`, `.o`, `.lst`, `.aout`, `.s19`), in
-`build/tests/`; a failing fuzz
-program is kept as `build/tests/fuzz-fail-SEED.plm`.
+`build/tests/` (the 6303 suites' under their own names, such as
+`build/tests/run6303-X.s`); a failing fuzz
+program is kept as `build/tests/fuzz-fail-SEED.plm` (`fuzz6303-fail-SEED.plm`).
 
 # Source code
 
@@ -2393,7 +2543,7 @@ program is kept as `build/tests/fuzz-fail-SEED.plm`.
 | `src/lexer.c` | tokens, numbers, strings, comments, `$INCLUDE` |
 | `src/parser.c`, `ast.c` | recursive-descent parser, syntax tree, `--ast` |
 | `src/symtab.c`, `sema.c` | scopes, name resolution, types, call checks, recursion detection |
-| `src/codegen.c` | assembly output: MC6801 code for as01 (M3; REENTRANT, INTERRUPT and `--vectors` in M4) |
+| `src/codegen.c` | assembly output: MC6801 code for as01 (M3; REENTRANT, INTERRUPT and `--vectors` in M4; the HD6301's instructions with `--cpu 6303` in M6) |
 | `runtime/crt0.s`, `runtime/*.s` | start-up code and runtime routines for as01: `crtplm.o` and `libplm.a` (built by `make`) |
 | `runtime/sim/hooks.s` | the sim6801 hooks (`libhooks.a`, built by `make`) |
 | `runtime/mc10/hooks.s` | the MC-10 and Alice hooks (`libhooks.a`, built by `make`) |

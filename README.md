@@ -4,8 +4,7 @@
 Hitachi HD6301/6303. plm01 is a fork of
 [plm09](https://github.com/retrotinker/plm09), a PL/M-80 compiler for the
 6809, made from plm09 0.7.0-3 (commit `c0b93fad8905`), and it is **in
-development**: version 0.5.0 is milestone M5, the MC-10 and Alice
-targets.
+development**: version 0.6.0 is milestone M6, code for the HD6301/6303.
 
 - **Done:** the front end, carried over from plm09: lexer (with
   `$INCLUDE`), parser (with LITERALLY substitution) and semantic checks.
@@ -20,9 +19,10 @@ targets.
   ld01 script that places the vector table) and programs of several
   modules; the test programs run in sim6801. The first machines: the
   Tandy MC-10 with its 16K RAM pack and the Matra & Hachette Alice, under
-  Micro Color BASIC, with cassette files written by objcopy01.
-- **Not yet:** the HD6303's own instructions, the Psion Organiser II and
-  the Epson HX-20.
+  Micro Color BASIC, with cassette files written by objcopy01. And
+  `--cpu 6303`: code for the Hitachi HD6301/6303 that uses its own
+  instructions (`XGDX`, `AIM`, `OIM`, `EIM`, `TIM`).
+- **Not yet:** the Psion Organiser II and the Epson HX-20.
 
 Programs are assembled and linked with
 [mc6801-tools](https://github.com/retrotinker/mc6801-tools) (as01, ld01,
@@ -43,7 +43,7 @@ The Fedora RPM puts it in the noarch subpackage plm01-doc
 | M3 (done) | expressions and statements on the 6801 (code generation "A": the hardware stack, with its depth tracked at compile time and data reached through `TSX`), and the `run` (without REENTRANT) and `fuzz` suites |
 | M4 (done) | procedures, REENTRANT frames, programs of several modules (`obj` suite), INTERRUPT procedures with the 6801's vector table and `--vectors` |
 | M5 (done) | the TRS-80 MC-10 (with the 16K RAM pack) and the Matra Alice: hooks on the ROM's routines and RAM vectors, `.c10` cassette files written by objcopy01, a stand-in ROM in sim6801, screen tests under XRoar |
-| M6 | a 6303 code generation option (`XGDX` and the HD6301's other instructions) |
+| M6 (done) | `--cpu 6303`: code for the HD6301/6303, with `XGDX`, `AIM`, `OIM`, `EIM` and `TIM`, and the `run6303`, `obj6303` and `fuzz6303` suites in `sim6801 -c 6303` |
 | M7 | the Psion Organiser II |
 | M8 | the Epson HX-20 |
 | later | code generation "B": a pool of temporaries, as an optimization |
@@ -70,7 +70,8 @@ machines' ROMs). The tools are found on PATH, or given as `AS01=`,
 ```
 make            # build/plmc01 and the runtime libraries (in place)
 make test       # every suite: rt, man, lex, parse, err, run, obj, mc10,
-                # xroar-mc10, xroar-alice and fuzz
+                # xroar-mc10, xroar-alice, fuzz, run6303, obj6303 and
+                # fuzz6303
 make install    # copy plmc01 to BINDIR (default /usr/local/bin), its man
                 # page to MANDIR/man1 (default /usr/local/share/man) and
                 # the runtime to DATADIR/plm01/runtime (default
@@ -80,7 +81,7 @@ make install    # copy plmc01 to BINDIR (default /usr/local/bin), its man
 `make install BINDIR=~/bin` installs elsewhere; `PREFIX` (BINDIR is
 `$(PREFIX)/bin`, MANDIR `$(PREFIX)/share/man`, DATADIR `$(PREFIX)/share`)
 and `DESTDIR` (for staged installs) work as usual. `plmc01 --version`
-prints its version (0.5.0), and `man plmc01` gives a summary of its
+prints its version (0.6.0), and `man plmc01` gives a summary of its
 options.
 
 **Fedora RPM:** `make rpm` builds `plm01.spec` into `build/rpm` from the
@@ -166,6 +167,20 @@ interrupts, say) go through BASIC's RAM vectors, and the program returns
 to BASIC when it ends. The manual's chapter "Running on an MC-10 or
 Alice" has the details.
 
+### The HD6301/6303
+
+The HD6301/6303 runs the default MC6801 code. For a program that only
+runs on one, `plmc01 --cpu 6303 -o hello.s hello.plm` uses its own
+instructions too: `XGDX` where a value moves between D and X, `AIM`,
+`OIM` and `EIM` for `V = V AND/OR/XOR constant`, and `TIM` for
+`IF (V AND constant) <> 0` and the like. The output starts with as01's
+`CPU 6301` directive, so it assembles, links (with the same runtime and
+hooks) and converts as above; run it with `sim6801 -c 6303 --io 0xFF00
+hello.s19`. The manual's section "HD6301/6303 code" has the details and
+what it gains (the fuzz programs, for instance, are 8% smaller and 8%
+faster on the HD6303 on average, and the `bigframe` test, REENTRANT
+procedures with frames past 255 bytes, 26% smaller and 42% faster).
+
 ### The runtime
 
 The runtime is in `runtime/`: `crtplm.o` (start-up code, linked first by
@@ -207,6 +222,7 @@ interfaces, the hook ABI on the 6801 and how to write hooks for a board.
 |---|---|
 | `-o FILE` | output file (default: stdout): MC6801 assembly for as01, an object module for ld01 |
 | `-I DIR` | also look for `$INCLUDE` files in DIR (after the including file's directory) |
+| `--cpu CPU` | the processor: `6801` or `6803` (the default), or `6301` or `6303` for code that uses the HD6301/6303's own instructions too, and so runs only on those |
 | `--vectors` | also emit the vector table at `$FFF0`: the reset vector and the vectors of INTERRUPT procedures; link with `-Sruntime/vectors.ld` (main module only) |
 | `--tokens` | print the tokens and stop |
 | `--ast` | print the syntax tree and stop |

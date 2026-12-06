@@ -1,4 +1,4 @@
-.TH PLMC01 1 2026-12-05 plm01 "plm01 Manual"
+.TH PLMC01 1 2026-12-06 plm01 "plm01 Manual"
 .SH NAME
 plmc01 \- PL/M-80 compiler for the Motorola 6801 and Hitachi 6301 (in development)
 .SH SYNOPSIS
@@ -23,9 +23,11 @@ compiles a PL/M-80 program, or one module of a program, for the
 Motorola MC6801/6803 and Hitachi HD6301/6303.
 plm01 is a fork of plm09, a PL/M-80 compiler for the 6809, and is in
 development.
-This page describes version 0.5.0, the end of milestone M5: the output is
-MC6801 assembly language for mc6801-tools' as01, an object module that
-ld01 links with the runtime library and the hooks (see
+This page describes version 0.6.0, the end of milestone M6: the output is
+MC6801 assembly language for mc6801-tools' as01 (or, with
+.BR "\-\-cpu 6303" ,
+code for the HD6301/6303 that uses its own instructions too), an object
+module that ld01 links with the runtime library and the hooks (see
 .BR FILES )
 for sim6801, or for the Tandy MC-10 (with the 16K RAM pack) and the Matra
 & Hachette Alice.
