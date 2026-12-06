@@ -1,5 +1,5 @@
 Name:           plm01
-Version:        0.2.0
+Version:        0.3.0
 Release:        1%{?dist}
 Summary:        PL/M-80 compiler for the Motorola 6801 (in development)
 
@@ -37,9 +37,9 @@ BuildRequires:  texlive-url
 BuildRequires:  texlive-xcolor
 BuildRequires:  texlive-xurl
 # as01 and ar01, for the runtime libraries; ld01 and objcopy01 for %%check
-# (2.3.0: the long branches plmc01's code will use, and as01 -c 6301)
+# (2.3.0: the long branches plmc01's code uses, and as01 -c 6301)
 BuildRequires:  mc6801-tools >= 2.3.0
-# for %%check: the rt suite runs the runtime in sim6801 --io
+# for %%check: the rt, run and fuzz suites run programs in sim6801 --io
 BuildRequires:  sim6801 >= 1.0.0
 BuildRequires:  python3
 BuildRequires:  groff-base
@@ -55,11 +55,12 @@ Recommends:     %{name}-doc = %{version}-%{release}
 plm01 is a compiler for PL/M-80, plmc01, for the Motorola MC6801/6803 and
 Hitachi HD6301/6303, forked from plm09 (a PL/M-80 compiler for the 6809).
 It is in development: its front end (lexer, parser and semantic checks)
-is complete, and its runtime libraries (start-up code, multiply, divide,
-copy, TIME, PARITY) and hooks for the sim6801 simulator are 6801 code for
-mc6801-tools' ld01, but its code generator still writes plm09's 6809
-assembly; the 6801 code generator and more targets are to come.  The PDF
-manual is in plm01-doc.
+is complete, it writes MC6801 assembly for mc6801-tools' as01 for every
+expression and statement and for ordinary, EXTERNAL and PUBLIC
+procedures, and its runtime libraries (start-up code, multiply, divide,
+copy, TIME, PARITY) and hooks for the sim6801 simulator are linked with
+the programs by ld01.  REENTRANT and INTERRUPT procedures, the vector
+table and more targets are to come.  The PDF manual is in plm01-doc.
 
 %package doc
 Summary:        The plmc01 manual, for the PL/M-80 compiler for the Motorola 6801
@@ -68,7 +69,7 @@ BuildArch:      noarch
 %description doc
 The plmc01 manual (PDF): building and installing plm01, the PL/M-80 it
 compiles and its semantics, the diagnostics, the runtime and hooks for
-the 6801, and the state of the 6801 code generator and targets.
+the 6801, and the code it generates.
 
 %prep
 %autosetup -p1
@@ -85,8 +86,7 @@ make -B docs
 %make_install PREFIX=%{_prefix} BINDIR=%{_bindir} MANDIR=%{_mandir} DATADIR=%{_datadir} WERROR=
 
 %check
-# the suites that pass before the 6801 code generator exists: rt (in
-# sim6801), man, lex, parse and err (run, obj and fuzz wait for M3 and M4)
+# rt, run and fuzz (in sim6801), man, lex, parse and err (obj waits for M4)
 make WERROR= test
 
 %files
@@ -101,6 +101,16 @@ make WERROR= test
 %doc docs/plmc01.pdf
 
 %changelog
+* Sat Dec 05 2026 John W. Linville <linville@tuxdriver.com> - 0.3.0-1
+- Milestone M3: plmc01 writes MC6801 assembly for as01 (code generation
+  "A": the hardware stack, its depth tracked at compile time, operands
+  reached through TSX), linked by ld01 with the runtime: every
+  expression and statement, and ordinary, EXTERNAL and PUBLIC procedures;
+  REENTRANT and INTERRUPT procedures and --vectors are rejected until M4
+- EXTERNAL and PUBLIC names may not be as01's registers, instructions or
+  directives
+- %%check runs the run suite and 200 fuzz programs in sim6801 too
+
 * Sat Dec 05 2026 John W. Linville <linville@tuxdriver.com> - 0.2.0-1
 - Milestone M2: the runtime rewritten for the 6801 (crtplm.o, libplm.a:
   RT_MUL16, RT_DIV16, RT_COPY, RT_TIME, RT_PARITY) with hooks for sim6801
