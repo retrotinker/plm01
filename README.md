@@ -70,7 +70,9 @@ Requires gcc (or clang), make, and mc6801-tools 2.3.0 or later (as01 and
 ar01 build the runtime libraries); `make test` also needs ld01, objcopy01,
 sim6801 1.0.0 or later, python3 and groff (and, for the `xroar-mc10` and
 `xroar-alice` suites, which otherwise skip themselves, XRoar and the
-machines' ROMs; for `mame-psionxp`, MAME and the Psion's ROMs). The tools are found on PATH, or given as `AS01=`,
+machines' ROMs; for `mame-psionxp`, MAME and the Psion's ROMs; for
+`hex20`, the hex20 emulator, https://github.com/kobolt/hex20, built from
+source, and the HX-20's ROMs). The tools are found on PATH, or given as `AS01=`,
 `AR01=`, `LD01=`, `OBJCOPY01=` and `SIM6801=`.
 
 ```
@@ -78,7 +80,7 @@ make            # build/plmc01, build/plmob3, build/plmhx20 and the runtime
                 # libraries (in place)
 make test       # every suite: rt, man, lex, parse, err, run, obj, mc10,
                 # xroar-mc10, xroar-alice, psion, mame-psionxp, hx20,
-                # fuzz, run6303, obj6303 and fuzz6303
+                # hex20, fuzz, run6303, obj6303 and fuzz6303
 make install    # copy plmc01, plmob3 and plmhx20 to BINDIR (default /usr/local/bin),
                 # their man pages to MANDIR/man1 (default /usr/local/share/man) and
                 # the runtime to DATADIR/plm01/runtime (default
@@ -241,7 +243,7 @@ build/plmhx20 -o hello.wav hello.s19     # prints: HELLO.BIN: $0C40-$0D96, entry
 <!-- /source-paths -->
 
 Then, in the HX-20's BASIC, `MEMSET &H0D97` (the address plmhx20
-printed) and `LOADM "CAS1:HELLO.BIN",R` while the recording plays into
+printed) and `LOADM "CAS1:HELLO.BIN",,R` while the recording plays into
 the EAR socket (the monitor's A, R and G commands load and run it too).
 The recording is the file the monitor's W command would record: a
 header, the program in the binary load module format, an EOF block,
@@ -250,8 +252,11 @@ through the operating system (LF is sent as CR LF), `GETCH` reads the
 keyboard, the program runs on a stack of its own (512 bytes at
 `$0A40`, below the program), and it returns to BASIC when it ends. The
 manual's chapter "Running on an Epson HX-20" and `plmhx20(1)` have the
-details; it hasn't been run on a machine or an emulator yet (MAME's
-`ehx20` doesn't boot and doesn't connect the cassette).
+details. It hasn't been run on a real machine, but the `hex20` suite
+loads and runs the recordings with `LOADM` on the hex20 emulator, with
+the real ROMs (MAME's `ehx20` doesn't boot and doesn't connect the
+cassette). Mind the two commas: `LOADM "CAS1:HELLO.BIN",R` reads `R`
+as an offset and only loads the program.
 
 ### The HD6301/6303
 
@@ -446,7 +451,9 @@ object, and ld01 links them all with the runtime and the hooks
 suites need mc6801-tools and sim6801, `xroar-mc10` and `xroar-alice` also
 XRoar and the ROMs (`$MC10_ROM`, `$ALICE_ROM`, by default MAME's zips),
 `mame-psionxp` MAME and the Psion's ROMs (`$PSION_ROMS`, by default
-`/usr/share/mame/roms`), and they skip themselves without; the others
+`/usr/share/mame/roms`), `hex20` the hex20 emulator (on PATH or
+`HEX20=`) and the HX-20's ROMs (`$HX20_ROMS`, by default MAME's
+`ehx20.zip`), and they skip themselves without; the others
 need only plmc01, plmob3, plmhx20, python3 and groff:
 
 | Suite | What it checks |
@@ -462,6 +469,7 @@ need only plmc01, plmob3, plmhx20, python3 and groff:
 | `psion` | the Psion hooks and plmob3's procedures in sim6801 against a stand-in for the operating system and OPL, which runs the procedure as OPL does, at two addresses (relocation), and checks how it returns; plmob3's OB3 and OPK files checked against the documented formats; target programs, the `run` programs and the `obj` programs |
 | `mame-psionxp` | the Psion programs as datapak images on MAME's Organiser II XP with the real ROM, run from the calculator: the display and the procedure's result compared |
 | `hx20` | the HX-20 hooks and plmhx20's recordings: each recording decoded and checked against the documented cassette format (bit timing, blocks, CRCs, the header, the load module, the program against its S-records) by an independent decoder, then the decoded program run in sim6801 against a stand-in for the ROM, which calls it as BASIC's `LOADM` does and checks how it returns and that it kept to its own stack; target programs, the `run` programs and the `obj` programs |
+| `hex20` | the HX-20 programs' recordings on the hex20 emulator with the real ROMs: `MEMSET` and `LOADM "CAS1:T.BIN",,R` typed into BASIC, the recording played into the cassette input, the screen compared when the program has returned to BASIC; target programs (with keys typed, and a timer interrupt), the `run` programs and the `obj` programs |
 | `fuzz` | 200 random expression programs (`N=` for more) checked against an independent C model of PL/M-80's rules, half of them inside a REENTRANT procedure |
 | `run6303`, `obj6303`, `fuzz6303` | the `run`, `obj` and `fuzz` programs compiled with `--cpu 6303` and run in `sim6801 -c 6303` |
 

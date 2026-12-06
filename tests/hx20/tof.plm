@@ -1,0 +1,33 @@
+/* Timer overflow interrupts on the HX-20, only under hex20 (no tof.out:
+   the hx20 suite's sim6801 can't raise them): PLM_SETINT points the RAM
+   vector of TOF (INTERRUPT 1, the JMP at $010C) at the procedure, the
+   timer's ETOI bit enables the interrupt, 20 overflows of the free-
+   running counter (65536 E cycles, 107 ms, each) are counted, and ETOI is
+   cleared again; PLM_EXIT puts the vector back, and BASIC's prompt after
+   the program shows the operating system still running.  Expected values
+   in comments. */
+TOF: DO;
+PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
+CLS: PROCEDURE EXTERNAL; END CLS;
+DECLARE TCSR BYTE AT (08H), FRCH BYTE AT (09H);
+DECLARE TOFJ BYTE AT (010CH), TOFV ADDRESS AT (010DH);
+DECLARE (N, X) BYTE, I ADDRESS;
+
+OVERFLOW: PROCEDURE INTERRUPT 1;
+    X = TCSR;                       /* TCSR, then the counter: */
+    X = FRCH;                       /* clears TOF */
+    N = N + 1;
+END OVERFLOW;
+
+CALL CLS;
+CALL PUTDEC(TOFJ);                  /* 126: JMP */
+CALL PUTDEC(TOFV = .OVERFLOW);      /* 0: the JMP goes to RT_INT1 */
+N = 0;
+TCSR = TCSR OR 4;                   /* ETOI */
+I = 0;
+DO WHILE N < 20 AND I < 50000;      /* (I: in case they never come) */
+    I = I + 1;
+END;
+TCSR = TCSR AND 0FBH;
+CALL PUTDEC(N);                     /* 20 */
+END TOF;

@@ -6,6 +6,8 @@
 #   run_tests.sh xroar-mc10|xroar-alice      the mc10 programs under XRoar
 #   run_tests.sh psion                      the Psion hooks and plmob3 in sim6801
 #   run_tests.sh mame-psionxp               the psion programs under MAME
+#   run_tests.sh hx20                       the HX-20 hooks and plmhx20 in sim6801
+#   run_tests.sh hex20                      the HX-20 programs under hex20
 #   run_tests.sh fuzz [N]                   N random programs (default 200)
 #   run_tests.sh one FILE.plm               compile, run, print the output
 # man, lex, parse and err need only plmc01, python3 and groff.  rt, run,
@@ -14,8 +16,9 @@
 # looks them up (on PATH, or AS01=, LD01=, OBJCOPY01=, SIM6801=) only when
 # such a suite runs.  xroar-mc10 and xroar-alice also need XRoar and the
 # machine's ROM ($MC10_ROM, $ALICE_ROM), and mame-psionxp MAME and the
-# Psion Organiser II XP's ROM set ($PSION_ROMS); they skip themselves
-# without.
+# Psion Organiser II XP's ROM set ($PSION_ROMS), and hex20 the hex20
+# emulator ($HEX20) and the HX-20's ROMs ($HX20_ROMS); they skip
+# themselves without.
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -588,7 +591,7 @@ suite_mame_psionxp() {
 
 # The Epson HX-20 hooks (runtime/hx20) and plmhx20 in sim6801 (-c 6303),
 # against tests/hx20/fakerom.s, a stand-in for the HX-20's ROM: its fake
-# BASIC calls the program as LOADM ,R does, with interrupts enabled and
+# BASIC calls the program as LOADM ,,R does, with interrupts enabled and
 # sim6801's timer raising IRQ1 (the operating system's) every 541
 # instructions, and checks the stack pointer, the interrupt mask, the
 # RAM vectors and BASIC's work area when the program returns (exit
@@ -676,6 +679,112 @@ suite_hx20() {
     done
 }
 
+# The HX-20 hooks and plmhx20's recordings on hex20
+# (https://github.com/kobolt/hex20), an emulator of the whole machine
+# with the real ROMs: each program is built as for the hx20 suite, recorded
+# by plmhx20 (file T.BIN; the MEMSET address it prints), and
+# tests/hx20/hex20.py boots hex20, types MEMSET and LOADM"CAS1:T.BIN",,R
+# into BASIC, plays the recording into the external cassette input, waits
+# for BASIC's prompt after the program and reads the screen from RAM.
+# tests/hx20/X.plm with an X.screen file (the LCD, 4 lines of 20; X.keys,
+# typed once the program runs: a newline is RETURN, {F1} PF1), on every
+# ROM version $HX20_ROMS has (a MAME zip or a directory, default MAME's
+# ehx20.zip; tests/hx20/hx20roms.py picks hex20's files by CRC into
+# build/tests/hex20-roms); then, on version 1.1, the hx20 suite's run
+# programs (but those using DAA, SWI or WAI, which hex20 lacks), with a
+# 40 x 64 virtual screen (WIDTH 40,64) that must hold, after LOADM's
+# "Found:" line, X.out and BASIC's prompt; then the obj programs (at
+# $2000, plmhx20 -l).  HEX20_JOBS (default 4) of them run at a time.
+# Skipped without hex20 (on PATH or HEX20=) or the ROMs.
+hex20_build() { # $1 = name, $2 = base, $3 = address (hex), $4 = plmhx20 option, then the sources; sets MEMSET
+    local name=$1 base=$2 addr=$3 opt=$4 f m objs=()
+    shift 4
+    for f in "$@"; do
+        m=$base-$(basename "$f" .plm)
+        [ $# -eq 1 ] && m=$base
+        compile_plm "$f" "$m" || { bad "$name" "build failed on $(basename "$f")"; return 1; }
+        objs+=("$m.o")
+    done
+    "$LD01" -T"0x$addr" -S"$ROOT/runtime/hx20/hx20.ld" -L"$ROOT/runtime" -L"$ROOT/runtime/hx20" \
+        -o "$base.s19" -Cplm "${objs[@]}" -lhooks -lplm >"$base.ld.err" 2>&1 && [ ! -s "$base.ld.err" ] ||
+        { bad "$name" "link failed"; cat "$base.ld.err"; return 1; }
+    # shellcheck disable=SC2086
+    "$BUILD/plmhx20" $opt -n T -o "$base.wav" "$base.s19" >"$base.plmhx20" 2>&1 ||
+        { bad "$name" "plmhx20 failed"; cat "$base.plmhx20"; return 1; }
+    MEMSET=$(sed -n 's/.*MEMSET &H\([0-9A-F]*\) or above.*/\1/p' "$base.plmhx20")
+    [ -n "$MEMSET" ] || { bad "$name" "no MEMSET address from plmhx20"; cat "$base.plmhx20"; return 1; }
+}
+
+suite_hex20() {
+    local hex20 roms=${HX20_ROMS:-/usr/share/mame/roms/ehx20.zip} romdirs=() rd v f name base keys d
+    hex20=$(command -v "${HEX20:-hex20}") ||
+        { echo "hex20: ${HEX20:-hex20} not found (https://github.com/kobolt/hex20; set HEX20; skipped)"; exit 0; }
+    [ -r "$roms" ] || { echo "hex20: no ROMs at $roms (set HX20_ROMS; skipped)"; exit 0; }
+    rm -rf "$OUT/hex20-roms"
+    mapfile -t romdirs < <(python3 -I "$ROOT/tests/hx20/hx20roms.py" "$roms" "$OUT/hex20-roms")
+    [ ${#romdirs[@]} -gt 0 ] || { echo "hex20: no complete HX-20 ROM set in $roms (set HX20_ROMS; skipped)"; exit 0; }
+    cpu_6303
+    need_tools
+    # the tests run HEX20_JOBS at a time (default 4), each in the
+    # background, and are checked in order at the end
+    local jobs=${HEX20_JOBS:-4} names=() bases=() exps=() i
+    hex20_run() {   # $1 = name, $2 = base, $3 = ROM directory, $4 = expected screen, then hex20.py's options
+        local n=$1 b=$2 r=$3 exp=$4
+        shift 4
+        while [ "$(jobs -rp | wc -l)" -ge "$jobs" ]; do wait -n; done
+        rm -f "$b.status"
+        ( python3 -I "$ROOT/tests/hx20/hex20.py" -t 300 "$@" "$hex20" "$r" "$b.wav" "$b.s19" "$MEMSET" \
+              >"$b.screen" 2>"$b.hex20.err"; echo $? >"$b.status" ) &
+        names+=("$n"); bases+=("$b"); exps+=("$exp")
+    }
+    for rd in "${romdirs[@]}"; do
+        v=$(basename "$rd")
+        for f in "$ROOT"/tests/hx20/*.plm; do
+            [ -e "${f%.plm}.screen" ] || continue
+            name=hex20/$v/$(basename "$f" .plm)
+            base=$OUT/hex20-$v-$(basename "$f" .plm)
+            hex20_build "$name" "$base" 0C40 "" "$f" || continue
+            keys=(); [ -e "${f%.plm}.keys" ] && keys=(-k "${f%.plm}.keys")
+            hex20_run "$name" "$base" "$rd" "${f%.plm}.screen" -s lcd "${keys[@]}"
+        done
+    done
+    rd=${romdirs[0]}
+    # the expected virtual screen: X.out, then BASIC's prompt
+    expect_prompt() {
+        python3 -I -c '
+import sys
+lines = [l.rstrip() for l in (open(sys.argv[1]).read() + ">").split("\n")]
+sys.stdout.write("".join(l + "\n" for l in lines))' "$1" >"$2"
+    }
+    for f in "$ROOT"/tests/run/*.plm; do
+        sed -n '1,3p' "$f" | grep -qE '^/\* (PLMCARGS|LDARGS|SIMARGS): ' && continue
+        grep -q 'NOT-HX20:' "$f" && continue
+        [ -e "${f%.plm}.in" ] && continue
+        name=hex20/run-$(basename "$f" .plm)
+        base=$OUT/hex20-run-$(basename "$f" .plm)
+        hex20_build "$name" "$base" 0C40 "" "$f" || continue
+        grep -qwE '(DAA|SWI|WAI)' "$base.s" && continue
+        expect_prompt "${f%.plm}.out" "$base.expected"
+        hex20_run "$name" "$base" "$rd" "$base.expected" -s program -b "WIDTH 40,64"
+    done
+    for d in "$ROOT"/tests/obj/*/; do
+        [ -e "$d/main.plm" ] || continue
+        name=hex20/obj-$(basename "$d")
+        base=$OUT/hex20-obj-$(basename "$d")
+        hex20_build "$name" "$base" 2000 -l "$d"*.plm || continue
+        expect_prompt "$d/main.out" "$base.expected"
+        hex20_run "$name" "$base" "$rd" "$base.expected" -s program -b "WIDTH 40,64"
+    done
+    wait
+    for i in "${!names[@]}"; do
+        if [ "$(cat "${bases[i]}.status" 2>/dev/null)" != 0 ]; then
+            bad "${names[i]}" "$(head -1 "${bases[i]}.hex20.err")"; sed 1d "${bases[i]}.hex20.err"
+        else
+            check_diff "${names[i]}" "${bases[i]}.screen" "${exps[i]}" && ok
+        fi
+    done
+}
+
 # The man pages in docs/man: each must format without groff warnings, and
 # must mention every option its program's --help lists.
 suite_man() {
@@ -737,6 +846,7 @@ case ${1:-} in
     mc10)  suite_mc10 ;;
     psion) suite_psion ;;
     hx20)  suite_hx20 ;;
+    hex20) suite_hex20 ;;
     mame-psionxp) suite_mame_psionxp ;;
     xroar-mc10)  suite_xroar mc10 ;;
     xroar-alice) suite_xroar alice ;;
@@ -746,7 +856,7 @@ case ${1:-} in
         act=$OUT/one.stdout
         build_and_run "$2" "$act" /dev/stdin || exit 1
         cat "$act"; exit 0 ;;
-    *) echo "usage: $0 rt|man|lex|parse|err|run|obj|mc10|xroar-mc10|xroar-alice|psion|mame-psionxp|hx20|fuzz [N [FIRST]]|run6303|obj6303|fuzz6303 [N [FIRST]]|one FILE" >&2; exit 2 ;;
+    *) echo "usage: $0 rt|man|lex|parse|err|run|obj|mc10|xroar-mc10|xroar-alice|psion|mame-psionxp|hx20|hex20|fuzz [N [FIRST]]|run6303|obj6303|fuzz6303 [N [FIRST]]|one FILE" >&2; exit 2 ;;
 esac
 
 if [ $((pass + fail)) -eq 0 ] && [ "$1" != fuzz ] && [ "$1" != fuzz6303 ]; then

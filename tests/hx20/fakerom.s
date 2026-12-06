@@ -2,7 +2,7 @@
 ; tested in sim6801 (-c 6303 --io 0xFF00).  Only what the hooks use: the
 ; jump table's DSPSCR ($FF4F) and KEYIN ($FF9A), the interrupt vectors at
 ; $FFEE, which jump through the RAM vectors at $0106 + 3n, and a fake
-; BASIC that calls the program as LOADM ,R and EXEC do: it sets up RAM as
+; BASIC that calls the program as LOADM ,,R and EXEC do: it sets up RAM as
 ; the operating system leaves it (a JMP to an RTI in each RAM vector, a
 ; pattern over its system buffer $0380-$0477, which leaves 40 bytes for
 ; interrupts below S, and BASIC's work area $04B0-$0A3F), enables

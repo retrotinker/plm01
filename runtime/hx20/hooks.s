@@ -10,7 +10,7 @@
 ;     plmhx20 -o prog.wav prog.s19
 ; and on the HX-20, in BASIC, with the cassette recorder playing prog.wav:
 ;     MEMSET &Hxxxx                  (the address plmhx20 prints)
-;     LOADM "CAS1:PROG.BIN",R
+;     LOADM "CAS1:PROG.BIN",,R
 ;
 ; The program lives in the machine-language area BASIC keeps below its
 ; MEMSET address, which starts at $0A40 (Software Reference Manual 14.1;
@@ -19,7 +19,7 @@
 ; too few for a PL/M program, so the program has a stack of its own:
 ; RT_STACKTOP = $0C40, the 512 bytes $0A40-$0C3F; link the program at
 ; $0C40 or above.  It runs with interrupts enabled, as BASIC runs, and
-; returns to whatever called it (BASIC's LOADM ,R or EXEC, or the
+; returns to whatever called it (BASIC's LOADM ,,R or EXEC, or the
 ; monitor's G) when it ends, on HALT, or on EXIT (B = the exit status,
 ; which the monitor shows after G).
 ;

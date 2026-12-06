@@ -2128,12 +2128,17 @@ above it), and load and run the program while the recording plays:
 
 ```
 MEMSET &H0D97
-LOADM "CAS1:HELLO.BIN",R
+LOADM "CAS1:HELLO.BIN",,R
 ```
 
-`CAS1:` is the external cassette (`CAS0:` the microcassette); without
-`,R`, `LOADM` only loads it, and `EXEC &H0C40` runs it, again as often
-as wanted. The program's output stays on BASIC's screen when it returns.
+`CAS1:` is the external cassette (`CAS0:` the microcassette). The two
+commas matter: `LOADM`'s form is `LOADM "file"[,[offset][,R]]`, and
+after a single comma BASIC reads `R` as the offset (the variable R,
+0), so `LOADM "CAS1:HELLO.BIN",R` loads the program but doesn't run it.
+Without `,,R`, `LOADM` only loads it, and `EXEC &H0C40` runs it, again
+as often as wanted. The program's output stays on BASIC's screen when it
+returns, followed by BASIC's prompt, `>`. With a `MEMSET` address too
+low for the program, `LOADM` stops with `BD Error`.
 `MEMSET` must also leave room for MEMORY, if the program uses it (it
 starts at the last address plus one); `MEMSET` is kept until the next
 one or a cold start, so the program stays in memory between runs.
@@ -2204,7 +2209,7 @@ says so in the header.
   that much higher) would need it.
 * **Running and returning:** the program runs with interrupts enabled,
   as the operating system does, and returns to whatever called it
-  (`LOADM ,R`, `EXEC` or G) when it ends, on `HALT`, or on `EXIT`, with
+  (`LOADM ,,R`, `EXEC` or G) when it ends, on `HALT`, or on `EXIT`, with
   interrupts enabled again; BASIC ignores the exit status, the monitor
   shows it as B.
 * **Vectors:** never use `--vectors`: the vector table is in ROM.
@@ -2251,9 +2256,52 @@ Operation Manual's appendix A, the memory map):
 
 Those addresses are the same in the ROM versions 1.0 and 1.1. The test
 suite checks the hooks and plmhx20's recordings in sim6801 against a
-stand-in for the ROM (the `hx20` suite: see [Testing]). Neither has run
-on an HX-20 or a full emulation of one: MAME's `ehx20` (0.289) doesn't
-reach the menu, and doesn't connect its cassette input at all.
+stand-in for the ROM (the `hx20` suite), and on hex20
+(https://github.com/kobolt/hex20), an emulator of the whole HX-20 with
+its cassette interface, with the real ROMs, 1.0 and 1.1 (the `hex20`
+suite; see [Testing]). Nothing has run on a real HX-20 yet; MAME's
+`ehx20` (0.289) doesn't reach the menu, and doesn't connect its
+cassette input at all.
+
+**Checked on hex20.** With the ROMs and a recording, hex20 runs what a
+user would do: BASIC, `MEMSET` with the address plmhx20 printed
+(`&H0D97` for `contrib/hello.plm`), `LOADM "CAS1:HELLO.BIN",,R`, the
+recording played into the cassette input. BASIC shows `Searching` and
+`Found: HELLO    BIN`, loads the blocks and calls the program, which
+runs on its own stack and returns to BASIC, whose prompt, `>`, follows
+its output. `contrib/hello.plm` leaves this on the LCD (the 1 and 4
+have scrolled off the top):
+
+```
+9
+16
+25
+!>
+```
+
+and the hx20 tests' `hello` (`CLS`, `PUTDEC`, a message, lower case,
+then `EXIT(42)`, which BASIC ignores):
+
+```
+0
+65535
+PL/M ON AN HX-20
+az!>
+```
+
+So far that has shown: the recordings load, with short and long gaps,
+at `$0C40` and at `$2000`; `LOADM` runs them with `,,R`, refuses a
+`MEMSET` too low (`BD Error`), and `EXEC` runs a loaded program;
+`PUTCH`, `PUTDEC` and `CLS` through DSPSCR; `GETCH` through KEYIN, with
+RETURN as 13 and PF1 (`$FE $F1`) skipped; STACKPTR within the program's
+stack; MEMORY after the program; an INTERRUPT 1 procedure (the timer's
+overflow) counting 20 overflows while the operating system's interrupts
+go on, and its RAM vector put back; and 30 of the `run` programs and the
+two `obj` programs printing just what they print in sim6801. Not yet
+tried there: the monitor's A, R and G, NMI, SCI and ICF procedures,
+`TIME`'s length (hex20 mis-executes the HD6301's BRN, which `TIME`'s
+loop uses: see docs/DESIGN.md), and programs with `DEC` (hex20 has no
+DAA).
 
 # Generated code
 
@@ -2913,7 +2961,8 @@ listing has each statement's source line as a comment before its code.
 | `xroar-mc10`, `xroar-alice` | the `tests/mc10` programs that have an `X.screen` file, and `tests/mc10/obj`, as cassette files on an emulated MC-10 or Alice with its real ROM (XRoar; `$MC10_ROM`, `$ALICE_ROM`: the ROM file or MAME's zip, by default `/usr/share/mame/roms/mc10.zip` and `alice.zip`; skipped without XRoar or the ROM). XRoar's `-run` attaches each and types `CLOADM:EXEC`, then `X.keys` if there is one; when the program has returned to BASIC, XRoar takes a snapshot, and `tools/mc10_screen.py` decodes the text screen for comparison with `X.screen`. Besides the sim6801 programs' screens, `tof` (a timer overflow INTERRUPT procedure) and `time` (`TIME(100)` timed with the 6803's free-running counter) run only here |
 | `psion` | the Psion hooks and plmob3's procedures in `sim6801 -c 6303 --io 0xFF00 --rom 0x8000`, with `tests/psion/fakeos.s`, a stand-in for the XP's operating system and OPL loaded after the procedure: it runs the procedure's Q code where `tests/psion/ob3tool.py srec` puts it (with its variable space zeroed after it), calling the stub as OPL does and then running the Q code after it (GET, the exit status, RETURN); DP$EMIT and KB$GETK through `SWI`; the RAM interrupt vectors; NMI every 741 instructions, which changes the scratch words, as the real clock interrupt may; and it checks that the machine code returns with the stack pointer as it was, the RAM vectors put back, interrupts enabled, carry clear and B = 1 (exit status 99, 98, 97 or 94 if not). Each program is compiled with `--cpu 6303`, linked at 0 and `$0101` with `psion.ld`, made an OB3 file and an OPK image by `plmob3 -m 256`, which `ob3tool.py check` checks against the documented formats (the header, the Q code's start and end, the relocation table against the bytes where the two links differ, the datapak's header, checksum and records), and run at `$2F01` (with plmob3's default stack of 256 bytes), and again with `-s 0` (the operating system's stack) at `$4A6E`: `tests/psion/X.plm` with `X.out` (as DP$EMIT gets it: CR LF newlines, FF for `CLS`; `X.in`, `X.rc`, and a `PLMOB3ARGS:` line for plmob3 options, which also win over the second run's `-s 0`; `run/bigframe` has one too, `-s 2560`): `hello`, `input`, `interrupt` (IRQ1 through its RAM vector, OCI left alone, an end with interrupts disabled), `wait` (`-w`), `deep` (`-s 1024 -m 64`: recursion, MEMORY, STACKPTR in its own stack); then the `run` programs that need no options or input (a `NOT-PSION:` line excludes `bitops`, `intvec` and `structs`), their newlines made CR LF; then the `obj` programs. 3 tests a program |
 | `mame-psionxp` | the `tests/psion` programs that have an `X.screen` file, made with `plmob3 -w` into OPK images in slot B: of MAME's `psionxp`, with the real ROM (`$PSION_ROMS`: a directory with MAME's `psionxp.zip` and its parent `psioncm.zip`, by default `/usr/share/mame/roms`; skipped without MAME or the ROMs). `tests/psion/psionxp.lua` types keys into the operating system's keyboard buffer: C and EXE (the calculator), `X:` and EXE, then `X.keys`; it prints the display (the operating system's copy of it) once the program waits in its GET, types a space, and prints it again, with the calculator showing the procedure's result: `X.screen` has the four lines. `time` (`TIME(100)` timed with the free-running counter: 9027 cycles) runs only here |
-| `hx20` | the HX-20 hooks and plmhx20's recordings: each program is compiled with `--cpu 6303`, linked with `hx20.ld` at `$0C40`, recorded by plmhx20 (file `T.BIN`), and `tests/hx20/castool.py check`, a decoder written from the documents, finds the bits in the WAV file by their rising edges and checks their timing (to a sample and a half), the bytes' stop bits, every block's preamble, identification, CRC and postamble, both copies of each, the block numbers, the gaps, the header's fields, the load module's records and checksums, and that the image and entry point are exactly the S-records' (1 test); then the program `castool.py srec` decodes from the recording runs in `sim6801 -c 6303 --io 0xFF00 --rom 0x8000` with `tests/hx20/fakerom.s`, a stand-in for the ROM loaded after it: DSPSCR (the character to the I/O block) and KEYIN (from the input; the byte 1 stands for PF1's 2-byte code; exit status 91 at its end) in the jump table, the vectors through the RAM vectors, and a fake BASIC that calls the program as `LOADM ,R` does, with interrupts enabled and sim6801's timer raising the operating system's IRQ1 every 541 instructions (its handler changes the I/O routines' work area), and checks that it comes back with the stack pointer as it was, interrupts enabled, the RAM vectors put back, and the system buffer and BASIC's work area untouched (exit status 99, 97, 98 or 96 if not) (1 test): `tests/hx20/X.plm` with `X.out` (as DSPSCR gets it: CR LF newlines, FF for `CLS`; `X.in`, `X.rc`): `hello` (`CLS`, `PUTCH`, `PUTDEC`, lower case, `EXIT(42)`), `input` (`GETCH`, a PF key skipped), `interrupt` (NMI and ICF procedures through the RAM vectors, IRQ1's left alone while the system's IRQ1s keep coming), `deep` (recursion and STACKPTR in the program's own stack, MEMORY after it), `time` (`TIME` to the cycle: 60 a unit); then the `run` programs that need no options or input (a `NOT-HX20:` line excludes `bigframe`, which needs more than 512 bytes of stack, `bitops` and `structs`, whose page-zero variables are the HX-20's clock, and `intvec`), their newlines made CR LF; then the `obj` programs, linked at `$2000` and recorded with `-l` (long gaps). 2 tests a program |
+| `hx20` | the HX-20 hooks and plmhx20's recordings: each program is compiled with `--cpu 6303`, linked with `hx20.ld` at `$0C40`, recorded by plmhx20 (file `T.BIN`), and `tests/hx20/castool.py check`, a decoder written from the documents, finds the bits in the WAV file by their rising edges and checks their timing (to a sample and a half), the bytes' stop bits, every block's preamble, identification, CRC and postamble, both copies of each, the block numbers, the gaps, the header's fields, the load module's records and checksums, and that the image and entry point are exactly the S-records' (1 test); then the program `castool.py srec` decodes from the recording runs in `sim6801 -c 6303 --io 0xFF00 --rom 0x8000` with `tests/hx20/fakerom.s`, a stand-in for the ROM loaded after it: DSPSCR (the character to the I/O block) and KEYIN (from the input; the byte 1 stands for PF1's 2-byte code; exit status 91 at its end) in the jump table, the vectors through the RAM vectors, and a fake BASIC that calls the program as `LOADM ,,R` does, with interrupts enabled and sim6801's timer raising the operating system's IRQ1 every 541 instructions (its handler changes the I/O routines' work area), and checks that it comes back with the stack pointer as it was, interrupts enabled, the RAM vectors put back, and the system buffer and BASIC's work area untouched (exit status 99, 97, 98 or 96 if not) (1 test): `tests/hx20/X.plm` with `X.out` (as DSPSCR gets it: CR LF newlines, FF for `CLS`; `X.in`, `X.rc`): `hello` (`CLS`, `PUTCH`, `PUTDEC`, lower case, `EXIT(42)`), `input` (`GETCH`, a PF key skipped), `interrupt` (NMI and ICF procedures through the RAM vectors, IRQ1's left alone while the system's IRQ1s keep coming), `deep` (recursion and STACKPTR in the program's own stack, MEMORY after it), `time` (`TIME` to the cycle: 60 a unit); then the `run` programs that need no options or input (a `NOT-HX20:` line excludes `bigframe`, which needs more than 512 bytes of stack, `bitops` and `structs`, whose page-zero variables are the HX-20's clock, and `intvec`), their newlines made CR LF; then the `obj` programs, linked at `$2000` and recorded with `-l` (long gaps). 2 tests a program |
+| `hex20` | the HX-20 programs on hex20 (https://github.com/kobolt/hex20, an emulator of the whole machine, built from source; on PATH or `HEX20=`) with the real ROMs (`$HX20_ROMS`: MAME's `ehx20.zip`, the default, or a directory; `tests/hx20/hx20roms.py` picks hex20's files by their CRCs into `build/tests/hex20-roms`), skipped without either. Each program is built as for `hx20` and recorded by plmhx20; `tests/hx20/hex20.py` starts hex20 at full speed with its text console on a pseudo terminal, has it type `MEMSET` (the address plmhx20 printed) and `LOADM"CAS1:T.BIN",,R` into BASIC, plays the recording into the cassette input from hex20's debugger, and reads the RAM every half second until the program has started and BASIC's `>` is back on the cursor's line; then it prints the screen from RAM. `tests/hx20/X.plm` with `X.screen` (the LCD's four lines; `X.keys`, typed once the program runs, a newline for RETURN, `{F1}` for PF1), on each ROM version found (1.1 and 1.0): `hello`, `input`, `deep` and, only here, `tof` (20 timer overflows counted by an INTERRUPT 1 procedure); then, on 1.1, the `hx20` suite's `run` programs, but those whose code has an instruction hex20 lacks (DAA, SWI, WAI: `flags`, with `DEC`), with `WIDTH 40,64` first, the 40 × 64 virtual screen after LOADM's `Found:` line compared with `X.out` and the prompt; then the `obj` programs, at `$2000`. Four run at a time (`HEX20_JOBS=`); 40 tests, about two minutes |
 | `fuzz` | 200 random programs (`make fuzz-test N=...` for another number) from `tests/gen/exprgen.c`, which writes expressions over BYTE and ADDRESS variables, arrays, structures and BASED variables, conversions, the built-ins and the flags, iterative DO and DO CASE, and computes the expected output with its own C model of PL/M-80's rules; half of them run inside a REENTRANT procedure, with the scalars on the stack, and two out of three of those behind a 236- or 300-byte array, so that the scalars are partly or wholly out of an indexed offset's reach |
 | `run6303`, `obj6303`, `fuzz6303` | the `run`, `obj` and `fuzz` programs compiled with `--cpu 6303` and run in `sim6801 -c 6303 --io 0xFF00`, with the same expected output (`make fuzz6303-test N=...`); a `NOT-6303:` line leaves a run program out (none has one), and an `HD6301-USES:` line lists instructions its code must contain (`bitops`: `XGDX AIM OIM EIM TIM`) |
 
@@ -2921,11 +2970,9 @@ Any as01 or ld01 message (a warning) fails a test. `rt`, `run`, `obj`,
 `mc10`, `psion`, `hx20`, `fuzz` and the three 6303 suites need
 mc6801-tools (as01, ld01, objcopy01) and sim6801, from PATH or `AS01=`,
 `LD01=`, `OBJCOPY01=` and `SIM6801=`; `xroar-mc10` and `xroar-alice`
-also XRoar and the ROMs, `mame-psionxp` MAME and the Psion's ROMs; the
-others need only plmc01, plmob3, plmhx20, python3 and groff. There is
-no suite on an emulated HX-20: MAME's `ehx20` (0.289) doesn't reach the
-menu, and its driver doesn't connect the cassette input (see
-docs/DESIGN.md):
+also XRoar and the ROMs, `mame-psionxp` MAME and the Psion's ROMs,
+`hex20` the hex20 emulator and the HX-20's ROMs; the others need only
+plmc01, plmob3, plmhx20, python3 and groff:
 
 ```
 $ make test
@@ -2943,6 +2990,7 @@ xroar-alice: 7 passed, 0 failed
 psion: 117 passed, 0 failed
 mame-psionxp: 4 passed, 0 failed
 hx20: 76 passed, 0 failed
+hex20: 40 passed, 0 failed
 fuzz: 200 passed, 0 failed
 run6303: 42 passed, 0 failed
 obj6303: 2 passed, 0 failed
@@ -2955,6 +3003,7 @@ as in CI:
 ```
 xroar-mc10: no ROM at /usr/share/mame/roms/mc10.zip (set MC10_ROM; skipped)
 mame-psionxp: no psionxp ROM set in /usr/share/mame/roms (set PSION_ROMS; skipped)
+hex20: hex20 not found (https://github.com/kobolt/hex20; set HEX20; skipped)
 ```
 
 On a mismatch the runner prints a diff and leaves the outputs, and every
@@ -2981,6 +3030,6 @@ program is kept as `build/tests/fuzz-fail-SEED.plm` (`fuzz6303-fail-SEED.plm`).
 | `tools/plmhx20.c` | plmhx20, which makes cassette recordings (WAV files) of HX-20 programs |
 | `runtime/example/hooks.s` | the template for real hardware (the 6801's serial interface) |
 | `runtime/vectors.ld` | the ld01 script for `--vectors` programs (installed with the runtime) |
-| `tests/` | the test suites (`tests/run_tests.sh`; `tests/gen/exprgen.c`, the fuzz suite's generator; `tests/mc10/fakerom.s`, the stand-in ROM; `tests/psion/fakeos.s`, the stand-in operating system, `ob3tool.py`, the OB3 and OPK checker and loader, and `psionxp.lua`, MAME's script; `tests/hx20/fakerom.s`, the HX-20's stand-in ROM, and `castool.py`, the recordings' decoder) |
+| `tests/` | the test suites (`tests/run_tests.sh`; `tests/gen/exprgen.c`, the fuzz suite's generator; `tests/mc10/fakerom.s`, the stand-in ROM; `tests/psion/fakeos.s`, the stand-in operating system, `ob3tool.py`, the OB3 and OPK checker and loader, and `psionxp.lua`, MAME's script; `tests/hx20/fakerom.s`, the HX-20's stand-in ROM, `castool.py`, the recordings' decoder, `hex20.py`, which runs them on hex20, and `hx20roms.py`, which finds hex20's ROM files) |
 | `tools/mc10_screen.py` | decodes the MC-10's text screen from an XRoar snapshot (the `xroar-mc10` and `xroar-alice` suites) |
 | `contrib/` | example programs, with Makefiles for an installed plm01 |

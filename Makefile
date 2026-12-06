@@ -52,7 +52,7 @@ RUNTIME_LIBS := runtime/crtplm.o runtime/libplm.a $(HOOK_LIBS)
 
 N ?= 200
 
-.PHONY: all runtime install rpm srpm docs test man-test rt-test lex-test parse-test err-test run-test obj-test mc10-test xroar-mc10-test xroar-alice-test psion-test mame-psionxp-test hx20-test fuzz-test run6303-test obj6303-test fuzz6303-test run clean
+.PHONY: all runtime install rpm srpm docs test man-test rt-test lex-test parse-test err-test run-test obj-test mc10-test xroar-mc10-test xroar-alice-test psion-test mame-psionxp-test hx20-test hex20-test fuzz-test run6303-test obj6303-test fuzz6303-test run clean
 
 all: $(PLMC) $(PLMOB3) $(PLMHX20) runtime
 
@@ -156,10 +156,11 @@ srpm: $(TARBALL) $(DOCPATCH)
 # lex, parse and err only plmc01, plmob3, plmhx20, python3 and groff;
 # xroar-mc10 and xroar-alice also XRoar and the machine's ROM (MC10_ROM,
 # ALICE_ROM), mame-psionxp MAME and the Psion Organiser II XP's ROM set
-# (PSION_ROMS), and they skip themselves without
-test: rt-test man-test lex-test parse-test err-test run-test obj-test mc10-test xroar-mc10-test xroar-alice-test psion-test mame-psionxp-test hx20-test fuzz-test run6303-test obj6303-test fuzz6303-test
+# (PSION_ROMS), hex20 the hex20 emulator (on PATH or HEX20) and the
+# HX-20's ROMs (HX20_ROMS), and they skip themselves without
+test: rt-test man-test lex-test parse-test err-test run-test obj-test mc10-test xroar-mc10-test xroar-alice-test psion-test mame-psionxp-test hx20-test hex20-test fuzz-test run6303-test obj6303-test fuzz6303-test
 
-man-test lex-test parse-test err-test rt-test run-test obj-test mc10-test xroar-mc10-test xroar-alice-test psion-test mame-psionxp-test hx20-test run6303-test obj6303-test: all
+man-test lex-test parse-test err-test rt-test run-test obj-test mc10-test xroar-mc10-test xroar-alice-test psion-test mame-psionxp-test hx20-test hex20-test run6303-test obj6303-test: all
 	tests/run_tests.sh $(@:-test=)
 
 fuzz-test fuzz6303-test: all

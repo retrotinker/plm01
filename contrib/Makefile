@@ -12,7 +12,7 @@
 # B:, KEYS, EXE).  With TARGET=hx20, plmc01 compiles them for the HD6303,
 # ld01 links them with the Epson HX-20's hooks at $0C40, and plmhx20
 # makes cassette recordings of them (hello.wav, sum.wav, keys.wav) to
-# play into the HX-20's EAR input for BASIC's LOADM "CAS1:HELLO.BIN",R
+# play into the HX-20's EAR input for BASIC's LOADM "CAS1:HELLO.BIN",,R
 # (after the MEMSET plmhx20 prints).
 #   make [TARGET=mc10|psion|hx20] [PLM01_SHARE=/usr/local/share/plm01]
 .PHONY: all clean

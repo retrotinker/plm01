@@ -159,10 +159,15 @@ plays into the EAR input:
 .RS
 .EX
 MEMSET &H0DE1
-LOADM "CAS1:PROG.BIN",R
+LOADM "CAS1:PROG.BIN",,R
 .EE
 .RE
 .PP
+Both commas are needed:
+.BR LOADM 's
+second argument is an offset, so a single
+.B ,R
+loads the program without running it.
 The program returns to BASIC when it ends;
 .B EXEC &H0C40
 runs it again.
