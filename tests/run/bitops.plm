@@ -1,0 +1,133 @@
+/* AND, OR and XOR of a variable with a constant stored back into it, and
+   IF/WHILE tests of (V AND constant): with --cpu 6303, plmc01 compiles
+   these to the HD6301's AIM, OIM, EIM and TIM wherever the variable can
+   be reached (page zero, an extended address through X, a REENTRANT
+   frame, near or far, a base, a computed subscript), and the other
+   HD6301 forms (XGDX) are exercised too.  The run6303 suite checks that
+   the code has each instruction the next line lists:
+   HD6301-USES: XGDX AIM OIM EIM TIM
+   The output must be the same for both processors.  Expected values in
+   comments.
+   NOT-MC10: Z and ZW are in page zero ($40-$43), which BASIC uses. */
+BITOPS: DO;
+PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
+DECLARE V BYTE, W ADDRESS, A(8) BYTE, AW(4) ADDRESS, I BYTE, J ADDRESS;
+DECLARE Z BYTE AT (40H), ZA BYTE AT (.Z), ZW ADDRESS AT (42H);
+DECLARE P ADDRESS, PB BASED P BYTE, PW BASED P ADDRESS, PA BASED P (400) BYTE;
+DECLARE BIG(400) BYTE;
+DECLARE S(3) STRUCTURE (F BYTE, G ADDRESS);
+DECLARE (SP1, SP2) ADDRESS;
+
+/* the same in a frame: near (TSX) and, after PAD, past 255 bytes */
+LOCAL: PROCEDURE (N) ADDRESS REENTRANT;
+    DECLARE N BYTE, L BYTE, LW ADDRESS, LA(4) BYTE, PAD(300) BYTE,
+        FB BYTE, FW ADDRESS, FA(4) ADDRESS, K BYTE, R ADDRESS;
+    L = N;
+    L = L OR 0F0H;                      /* OIM, near */
+    L = 3CH AND L;                      /* AIM, the constant first */
+    LW = 1234H;
+    LW = LW XOR 0FFFFH;                 /* EIM on both bytes */
+    LW = LW AND 0FFH;                   /* AIM on the high byte only */
+    R = SHL(DOUBLE(L), 8) + LW;         /* 3000H + 0CBH = 12491 */
+    K = 2;
+    LA(K) = 5;
+    LA(K) = LA(K) OR 80H;               /* computed, near: 85H */
+    R = R + LA(2);                      /* 12491 + 133 = 12624 */
+    FB = 0AAH;
+    FB = FB XOR 0FH;                    /* far: 0A5H */
+    FW = 0F0F0H;
+    FW = FW OR 0F0FH;                   /* far, both bytes: 0FFFFH */
+    FA(K) = 8001H;
+    FA(K) = FA(K) AND 7FFFH;            /* far, computed: 1 */
+    IF (FB AND 4) <> 0 THEN R = R + 1;  /* TIM, far: taken */
+    IF (FW AND 8000H) = 0 THEN R = R + 100;  /* not taken */
+    IF FA(K) AND 1 THEN R = R + 10;     /* bare, computed: taken */
+    IF (L AND 1) = 0 THEN R = R + 1000; /* near: taken */
+    IF L AND 1 THEN R = 0;              /* bare, near: not taken */
+    RETURN R + FB;                      /* 12624 + 1011 + 165 = 13800 */
+END LOCAL;
+
+/* a 13-byte frame: the HD6301's computed S (the 6801 pushes) */
+MID: PROCEDURE (X) ADDRESS REENTRANT;
+    DECLARE X ADDRESS, M(5) ADDRESS, T ADDRESS, Q BYTE;
+    M(4) = X;
+    Q = 1;
+    T = .M(4);                          /* an address in the frame */
+    M(0) = M(4) MOD 7;
+    RETURN M(0) + (T - .M(0)) + Q;      /* X MOD 7 + 8 + 1 */
+END MID;
+
+V = 5AH;
+V = V AND 0FH;                          /* AIM: 0AH */
+V = 80H OR V;                           /* OIM: 8AH */
+V = V XOR 0FFH;                         /* EIM: 75H = 117 */
+CALL PUTDEC(V);                         /* 117 */
+W = 1234H;
+W = W AND 0FF00H;                       /* one byte changes: 1200H */
+W = W OR 0FH;                           /* 120FH */
+W = W XOR 0101H;                        /* both: 6801 code; 130EH = 4878 */
+CALL PUTDEC(W);                         /* 4878 */
+Z = 33H;
+Z = Z OR 0CH;                           /* direct: 3FH */
+ZA = ZA AND 0F3H;                       /* through an alias: 33H */
+ZW = 0F00FH;
+ZW = ZW XOR 0FF0H;                      /* direct, both bytes: 0FFFFH */
+ZW = ZW AND 0FF00H;                     /* 0FF00H */
+CALL PUTDEC(Z);                         /* 51 */
+CALL PUTDEC(ZW);                        /* 65280 */
+DO I = 0 TO 7;
+    A(I) = I;
+    A(I) = A(I) OR 10H;                 /* computed subscript */
+END;
+DO I = 0 TO 3;
+    AW(I) = 100H * I;
+    AW(I) = AW(I) XOR 0FFH;             /* computed, low byte */
+END;
+CALL PUTDEC(A(7) + AW(3));              /* 23 + 1023 = 1046 */
+S(1).F = 0FFH;
+S(1).G = 0FFFFH;
+I = 1;
+S(I).F = S(I).F AND 0FEH;               /* member, computed */
+S(1).G = S(1).G AND 0FEH;               /* member, constant */
+CALL PUTDEC(S(1).F + S(1).G);           /* 254 + 254 = 508 */
+P = .BIG(10);
+PB = 0F0H;
+PB = PB XOR 0FH;                        /* based: 0FFH */
+PA(1) = 1;
+PA(1) = PA(1) OR 2;                     /* based, offset 1: 3 */
+PA(290) = 8;
+PA(290) = PA(290) OR 1;                 /* past 255: 6801 code, XGDX */
+CALL PUTDEC(BIG(10) + BIG(11) + BIG(300));  /* BYTE: 255 + 3 + 9 - 256 = 11 */
+P = .W;
+PW = PW AND 0F0FH;                      /* based ADDRESS, both bytes: 030EH */
+CALL PUTDEC(W);                         /* 782 */
+/* TIM */
+J = 0;
+IF (V AND 4) <> 0 THEN J = J + 1;       /* 117 has bit 2: taken */
+IF (V AND 8) <> 0 THEN J = J + 2;       /* not taken */
+IF 0 = (V AND 8) THEN J = J + 4;        /* taken */
+IF (Z AND 30H) = 0 THEN J = J + 8;      /* direct: not taken */
+IF Z AND 1 THEN J = J + 16;             /* direct, bare: taken */
+IF V AND 2 THEN J = J + 32;             /* bare, bit 1 isn't tested */
+IF (A(I) AND 10H) <> 0 THEN J = J + 64; /* computed: taken */
+IF (W AND 0100H) <> 0 THEN J = J + 128; /* high byte: taken */
+IF (PB AND 80H) = 0 THEN J = J + 256;   /* based (W's high byte): taken */
+CALL PUTDEC(J);                         /* 1 + 4 + 16 + 64 + 128 + 256 = 469 */
+I = 0;
+V = 0FFH;
+DO WHILE (V AND 80H) <> 0;              /* WHILE: 8 times */
+    V = SHL(V, 1);
+    I = I + 1;
+END;
+CALL PUTDEC(I);                         /* 8 */
+CALL PUTDEC(LOCAL(3));                  /* 13800 */
+CALL PUTDEC(MID(100));                  /* 2 + 8 + 1 = 11 */
+/* STACKPTR set among other targets (XGDX, then D again) */
+SP1, STACKPTR, SP2 = STACKPTR;
+CALL PUTDEC(SP1 = SP2);                 /* 255 */
+DO CASE W - 780;                        /* ADDRESS selector: case 2 */
+    CALL PUTDEC(0);
+    CALL PUTDEC(1);
+    CALL PUTDEC(2);
+END;
+END BITOPS;

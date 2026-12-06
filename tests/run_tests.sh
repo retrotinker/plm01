@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # plm01 test runner.
 #   run_tests.sh rt|man|lex|parse|err|run|obj|mc10   run one suite
+#   run_tests.sh run6303|obj6303|fuzz6303 [N]  run, obj or fuzz with
+#                       plmc01 --cpu 6303, in sim6801 -c 6303
 #   run_tests.sh xroar-mc10|xroar-alice      the mc10 programs under XRoar
 #   run_tests.sh fuzz [N]                   N random programs (default 200)
 #   run_tests.sh one FILE.plm               compile, run, print the output
@@ -25,12 +27,25 @@ need_tools() {
     AS01=$(command -v "${AS01:-as01}") || { echo "${AS01:-as01} not found ($mct)" >&2; exit 2; }
     LD01=$(command -v "${LD01:-ld01}") || { echo "${LD01:-ld01} not found ($mct)" >&2; exit 2; }
     OBJCOPY01=$(command -v "${OBJCOPY01:-objcopy01}") || { echo "${OBJCOPY01:-objcopy01} not found ($mct)" >&2; exit 2; }
-    SIMIO=(--io 0xFF00)
+    SIMIO=(--io 0xFF00 "${SIMCPU[@]}")
 }
 
 pass=0
 fail=0
 mkdir -p "$OUT"
+
+# The processor: by default the MC6801, and compile_plm fails on any
+# HD6301 instruction in plmc01's output; the run6303, obj6303 and
+# fuzz6303 suites set it to the HD6303 (cpu_6303): plmc01 --cpu 6303, and
+# sim6801 -c 6303 (SIMCPU, part of SIMIO).  SUITE names the suite in test names and
+# build/tests files.
+CPUARGS=()
+SIMCPU=()
+HD6301_OPS='^[[:space:]]+(CPU|XGDX|SLP|AIM|OIM|EIM|TIM)([[:space:]]|$)'
+cpu_6303() {
+    CPUARGS=(--cpu 6303)
+    SIMCPU=(-c 6303)
+}
 
 ok()  { pass=$((pass + 1)); }
 bad() { fail=$((fail + 1)); echo "FAIL $1: $2"; }
@@ -41,7 +56,12 @@ bad() { fail=$((fail + 1)); echo "FAIL $1: $2"; }
 compile_plm() {
     local src=$1 base=$2
     shift 2
-    "$PLMC" "$@" -o "$base.s" "$src" 2>"$base.plmc01.err" || { cat "$base.plmc01.err"; return 1; }
+    "$PLMC" "$@" "${CPUARGS[@]}" -o "$base.s" "$src" 2>"$base.plmc01.err" ||
+        { cat "$base.plmc01.err"; return 1; }
+    if [ ${#CPUARGS[@]} -eq 0 ] && grep -qE "$HD6301_OPS" "$base.s"; then
+        echo "an HD6301 instruction in MC6801 output:"; grep -nE "$HD6301_OPS" "$base.s" | head -5
+        return 1
+    fi
     "$AS01" -o "$base.o" -l "$base.lst" "$base.s" >"$base.as.err" 2>&1 && [ ! -s "$base.as.err" ] ||
         { cat "$base.as.err"; return 1; }
 }
@@ -186,11 +206,19 @@ suite_run() {
     need_tools
     for f in "$ROOT"/tests/run/*.plm; do
         [ -e "$f" ] || continue
-        name=run/$(basename "$f" .plm)
-        act=$OUT/run-$(basename "$f" .plm).stdout
+        [ ${#CPUARGS[@]} -gt 0 ] && grep -q 'NOT-6303:' "$f" && continue    # (time)
+        name=$SUITE/$(basename "$f" .plm)
+        act=$OUT/$SUITE-$(basename "$f" .plm).stdout
         build_and_run "$f" "$act" "$( [ -e "${f%.plm}.in" ] && echo "${f%.plm}.in")" \
             || { bad "$name" "build failed"; continue; }
-        exp=$OUT/run-$(basename "$f" .plm).expected
+        if [ ${#CPUARGS[@]} -gt 0 ]; then       # the HD6301 forms it must use
+            local op missing=
+            for op in $(sed -n 's/^ *HD6301-USES: //p' "$f"); do
+                grep -qP "^\t$op(\t|$)" "${act%.stdout}.s" || missing+=" $op"
+            done
+            [ -n "$missing" ] && { bad "$name" "no$missing in the code"; continue; }
+        fi
+        exp=$OUT/$SUITE-$(basename "$f" .plm).expected
         cat "${f%.plm}.out" >"$exp"
         echo "rc=$(cat "${f%.plm}.rc" 2>/dev/null || echo 0)" >>"$exp"
         check_diff "$name" "$act" "$exp" && ok
@@ -206,8 +234,8 @@ suite_obj() {
     need_tools
     for d in "$ROOT"/tests/obj/*/; do
         [ -e "$d/main.plm" ] || continue
-        name=obj/$(basename "$d")
-        base=$OUT/obj-$(basename "$d")
+        name=$SUITE/$(basename "$d")
+        base=$OUT/$SUITE-$(basename "$d")
         objs=()
         for f in "$d"*.plm; do
             m=$base-$(basename "$f" .plm)
@@ -394,28 +422,29 @@ for o in re.findall(r"^ +(-[-a-z0-9]+)", sys.stdin.read(), re.M):
 }
 
 suite_fuzz() {
-    local n=${1:-200} gen=$BUILD/exprgen seed act
+    local n=${1:-200} first=${2:-1} gen=$BUILD/exprgen seed act
     need_tools
     if [ ! -e "$ROOT/tests/gen/exprgen.c" ]; then
         echo "fuzz: no generator yet (skipped)"; exit 0
     fi
     "${CC:-cc}" -std=c11 -O2 -Wall -Wextra -Werror -o "$gen" "$ROOT/tests/gen/exprgen.c" || { bad fuzz "generator build"; return; }
-    for seed in $(seq 1 "$n"); do
-        "$gen" "$seed" "$OUT/fuzz.plm" "$OUT/fuzz.out"
-        act=$OUT/fuzz.stdout
-        echo "rc=0" >>"$OUT/fuzz.out"
-        if ! build_and_run "$OUT/fuzz.plm" "$act"; then
-            bad "fuzz/$seed" "build failed"
-        elif check_diff "fuzz/$seed" "$act" "$OUT/fuzz.out"; then
+    for seed in $(seq "$first" $((first + n - 1))); do
+        "$gen" "$seed" "$OUT/$SUITE.plm" "$OUT/$SUITE.out"
+        act=$OUT/$SUITE.stdout
+        echo "rc=0" >>"$OUT/$SUITE.out"
+        if ! build_and_run "$OUT/$SUITE.plm" "$act"; then
+            bad "$SUITE/$seed" "build failed"
+        elif check_diff "$SUITE/$seed" "$act" "$OUT/$SUITE.out"; then
             ok
             continue
         fi
-        cp "$OUT/fuzz.plm" "$OUT/fuzz-fail-$seed.plm"
-        echo "  program kept as $OUT/fuzz-fail-$seed.plm"
+        cp "$OUT/$SUITE.plm" "$OUT/$SUITE-fail-$seed.plm"
+        echo "  program kept as $OUT/$SUITE-fail-$seed.plm"
         break
     done
 }
 
+SUITE=${1:-}
 case ${1:-} in
     lex)   suite_golden lex --tokens tok ;;
     parse) suite_golden parse --ast ast ;;
@@ -423,8 +452,11 @@ case ${1:-} in
     man)   suite_man ;;
     rt)    suite_rt ;;
     run)   suite_run ;;
-    fuzz)  suite_fuzz "${2:-200}" ;;
+    fuzz)  suite_fuzz "${2:-200}" "${3:-1}" ;;
     obj)   suite_obj ;;
+    run6303)  cpu_6303; suite_run ;;
+    obj6303)  cpu_6303; suite_obj ;;
+    fuzz6303) cpu_6303; suite_fuzz "${2:-200}" "${3:-1}" ;;
     mc10)  suite_mc10 ;;
     xroar-mc10)  suite_xroar mc10 ;;
     xroar-alice) suite_xroar alice ;;
@@ -434,10 +466,10 @@ case ${1:-} in
         act=$OUT/one.stdout
         build_and_run "$2" "$act" /dev/stdin || exit 1
         cat "$act"; exit 0 ;;
-    *) echo "usage: $0 rt|man|lex|parse|err|run|obj|mc10|xroar-mc10|xroar-alice|fuzz [N]|one FILE" >&2; exit 2 ;;
+    *) echo "usage: $0 rt|man|lex|parse|err|run|obj|mc10|xroar-mc10|xroar-alice|fuzz [N [FIRST]]|run6303|obj6303|fuzz6303 [N [FIRST]]|one FILE" >&2; exit 2 ;;
 esac
 
-if [ $((pass + fail)) -eq 0 ] && [ "$1" != fuzz ]; then
+if [ $((pass + fail)) -eq 0 ] && [ "$1" != fuzz ] && [ "$1" != fuzz6303 ]; then
     echo "$1: no tests"
 else
     echo "$1: $pass passed, $fail failed"

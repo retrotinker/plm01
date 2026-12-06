@@ -7,7 +7,10 @@
    n * 100 cycles on the 6801 (6 * 15 + 10 per unit; plm09's 6809 loop
    took 104), which must be no less than n * 100 and at most 5% more.  A
    wait out of range prints its cycles.  (The LDARGS line keeps this test
-   to the simulator: elsewhere $FF0C isn't its I/O block.) */
+   to the simulator: elsewhere $FF0C isn't its I/O block.)
+   NOT-6303: the sim hooks' RT_TIMEK is for the MC6801's counts; the
+   HD6303 runs the loop in 4 * RT_TIMEK + 8 cycles (68 a unit), so run6303
+   skips this test. */
 TIMING: DO;
 PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
 DECLARE CYC (4) BYTE AT (0FF0CH);

@@ -11,6 +11,8 @@
  * an expression.  Procedures use static parameter/local slots; REENTRANT
  * ones a frame on the stack, reached the same way: TSX, then the
  * variable's offset in the frame plus `depth`.
+ * With --cpu 6303 (hd6301), the HD6301's instructions are used too: XGDX
+ * where D and X trade values, and AIM/OIM/EIM/TIM on a byte in memory.
  * See docs/DESIGN.md and docs/plmc01.md, "Generated code".
  */
 #include "codegen.h"
@@ -23,6 +25,7 @@
 #include <string.h>
 
 static FILE *out;
+static int hd6301;          /* --cpu 6301/6303: XGDX, AIM, OIM, EIM, TIM too */
 static int label_no;
 static int last_comment_line, last_comment_file;
 
@@ -134,6 +137,8 @@ static void push(int w);
 static void pull(int w);
 static void d_to_x(void);
 static void x_to_d(void);
+static void d_to_x_lose(void);
+static void x_to_d_lose(void);
 
 /* Point X for byte `off` of frame variable v, for instructions that reach
    `span` bytes further (xop(0) to xop(span)).  TSX gives X = S + 1, and
@@ -149,6 +154,16 @@ static void frame_x(const Symbol *v, unsigned off, unsigned span, int keep)
         xop_disp = off + depth;
         return;
     }
+    if (hd6301 && !(keep & KEEP_CC)) {
+        /* XGDX twice: D comes back as it was */
+        emit("TSX");
+        emit("XGDX");
+        emit("ADDD\t#%s", var_ref(v->asm_name, off + depth));
+        emit("XGDX");
+        xop_name = NULL;
+        xop_disp = 0;
+        return;
+    }
     if (keep & (KEEP_D | KEEP_CC))
         push(16);
     if (keep & KEEP_CC) {
@@ -157,9 +172,9 @@ static void frame_x(const Symbol *v, unsigned off, unsigned span, int keep)
         depth++;
     }
     emit("TSX");
-    x_to_d();
+    x_to_d_lose();
     emit("ADDD\t#%s", var_ref(v->asm_name, off + depth));
-    d_to_x();
+    d_to_x_lose();
     if (keep & KEEP_CC) {
         emit("PULA");
         emit("TAP");
@@ -281,6 +296,29 @@ static void x_to_d(void)
     emit("PULB");
 }
 
+/* X = D where D isn't needed afterwards: XGDX on the HD6301 */
+static void d_to_x_lose(void)
+{
+    if (hd6301)
+        emit("XGDX");
+    else
+        d_to_x();
+}
+
+/* D = X where X isn't needed afterwards */
+static void x_to_d_lose(void)
+{
+    if (hd6301)
+        emit("XGDX");
+    else
+        x_to_d();
+}
+
+/* the HD6301's stack_down/stack_up for n over this: TSX, XGDX, ADDD or
+   SUBD #n, XGDX, TXS (7 bytes, 9 cycles, D kept), no longer than the
+   PSHX/PULX run and faster from 4 bytes on */
+#define HD6301_STACK_LOOP 12
+
 /* S -= n: a REENTRANT procedure's locals (whose contents are undefined),
    a byte at a time for a small frame, otherwise S + 1 - n computed in D
    (TXS makes S = X - 1).  Everything stays on the stack, so an interrupt
@@ -288,6 +326,14 @@ static void x_to_d(void)
    statements' pushes). */
 static void stack_down(unsigned n)
 {
+    if (hd6301 && n > HD6301_STACK_LOOP) {
+        emit("TSX");
+        emit("XGDX");
+        emit("SUBD\t#%u", n);
+        emit("XGDX");
+        emit("TXS");                    /* S = X - 1 */
+        return;
+    }
     if (n <= 16) {
         for (; n >= 2; n -= 2)
             emit("PSHX");
@@ -308,6 +354,14 @@ static void stack_down(unsigned n)
    from there.  n >= 2 then. */
 static void stack_up(unsigned n)
 {
+    if (hd6301 && n > HD6301_STACK_LOOP) {
+        emit("TSX");                    /* X = S0 + 1 */
+        emit("XGDX");                   /* X = the result */
+        emit("ADDD\t#%u", n);
+        emit("XGDX");                   /* D = the result again */
+        emit("TXS");                    /* S = S0 + n */
+        return;
+    }
     if (n <= 16) {
         for (; n >= 2; n -= 2)
             emit("PULX");
@@ -452,6 +506,13 @@ static unsigned based_x(const Symbol *sym, unsigned off, int keep_d)
     if (off <= 255) {
         var_op("LDX", sym->base, 0, keep_d ? KEEP_D : 0);
         return off;
+    }
+    if (hd6301) {                       /* XGDX twice keeps D */
+        var_op("LDX", sym->base, 0, keep_d ? KEEP_D : 0);
+        emit("XGDX");
+        emit("ADDD\t#%u", off & 0xffff);
+        emit("XGDX");
+        return 0;
     }
     if (keep_d)
         push(16);
@@ -652,7 +713,9 @@ static void gen_elem_addr(const Expr *e)
         /* + S + 1 + the variable's frame offset + depth */
         push(16);
         emit("TSX");
-        x_to_d();
+        x_to_d_lose();
+        if (hd6301)
+            emit("TSX");                /* XGDX lost it */
         emit("ADDD\t0,X");
         emit("ADDD\t#%s", var_ref(e->sym->asm_name, c + depth));
         emit("PULX");
@@ -691,7 +754,7 @@ static void gen_elem_x(const Expr *e)
         return;
     }
     gen_elem_addr(e);
-    d_to_x();
+    d_to_x_lose();
     xop_name = NULL;
     xop_disp = 0;
 }
@@ -731,7 +794,7 @@ static void gen_addr(const Expr *e)
     }
     if (fixed_location(v, &off) && in_frame(v->sym)) {
         emit("TSX");                            /* S + 1 + frame offset */
-        x_to_d();
+        x_to_d_lose();
         emit("ADDD\t#%s", var_ref(v->sym->asm_name, off + depth));
         return;
     }
@@ -798,14 +861,14 @@ static void gen_x_d(const Expr *lhs, const Expr *rhs)
             depth -= 2;
             return;
         }
-        d_to_x();
+        d_to_x_lose();
         emit("LDD\t%s", opnd_text(&o, 16, WHOLE));
         return;
     }
     gen_as(rhs, 16);
     push(16);
     gen_as(lhs, 16);
-    d_to_x();
+    d_to_x_lose();
     pull(16);
 }
 
@@ -863,7 +926,7 @@ static void gen_binary(const Expr *e)
         gen_x_d(e->lhs, e->rhs);
         call_rt("RT_DIV16");
         if (e->op == OP_MOD)
-            x_to_d();
+            x_to_d_lose();
         return;
     default:
         break;
@@ -991,7 +1054,7 @@ static void gen_builtin(const Expr *e)
     case BI_STACKPTR:                   /* D = S: TSX gives S + 1 */
         emit("TSX");
         emit("DEX");
-        x_to_d();
+        x_to_d_lose();
         return;
     case BI_CARRY:                      /* 0FFH if bit 0 is set */
         emit("LDAB\t%s", var_ref("RT_CC", 0));
@@ -1224,11 +1287,225 @@ static void gen_call(const Expr *e)
     emit_call(p->sym->asm_name);
 }
 
+/* ------------------------------------- the HD6301's AIM, OIM, EIM, TIM */
+
+/* the numeric address of a variable AT a number (through any aliases) */
+static int abs_address(const Symbol *v, unsigned *addr)
+{
+    unsigned long off = 0;
+
+    while (v->at) {
+        const InitVal *iv = &v->at->val;
+        unsigned o = 0;
+        if (!iv->addr) {
+            *addr = (unsigned)((iv->value + v->at_off + off) & 0xffff);
+            return 1;
+        }
+        const Expr *t = iv->addr->lhs;
+        const_offset(t, &o);
+        off += o + iv->value + v->at_off;
+        v = t->sym;
+    }
+    return 0;
+}
+
+/* are a and b the same reference, subscripts and all? */
+static int same_expr(const Expr *a, const Expr *b)
+{
+    if (!a || !b)
+        return a == b;
+    if (a->kind != b->kind || a->type != b->type)
+        return 0;
+    switch (a->kind) {
+    case E_NUM:
+        return a->value == b->value;
+    case E_NAME:
+        return a->sym == b->sym && a->sym->kind == SYM_VAR;
+    case E_INDEX:
+        return a->sym == b->sym && same_expr(a->lhs, b->lhs);
+    case E_MEMBER:
+        return a->sym == b->sym && a->member == b->member
+            && same_expr(a->lhs, b->lhs) && same_expr(a->rhs, b->rhs);
+    case E_UNARY:
+        return a->op == b->op && same_expr(a->lhs, b->lhs);
+    case E_BINARY:
+        return a->op == b->op && same_expr(a->lhs, b->lhs) && same_expr(a->rhs, b->rhs);
+    default:
+        return 0;
+    }
+}
+
+/* How AIM, OIM, EIM and TIM (direct or n,X only) reach byte `k` (0 or 1)
+   of reference r: in page zero (a variable AT a number up to $FF), through
+   X loaded with an extended variable's address, or through X as the
+   6801 code reaches it (a frame, a base, a computed subscript). */
+enum { REACH_NONE, REACH_DIRECT, REACH_EXT, REACH_X };
+
+static int bit_reach(const Expr *r, unsigned k)
+{
+    unsigned off, addr;
+
+    if (!is_ref(r) || r->sym->kind != SYM_VAR || r->sym->predef || contains_call(r))
+        return REACH_NONE;
+    if (fixed_location(r, &off)) {
+        if (in_frame(r->sym))
+            return REACH_X;
+        if (r->sym->absolute && abs_address(r->sym, &addr) && addr + off + k <= 255)
+            return REACH_DIRECT;
+        return REACH_EXT;
+    }
+    if (based_location(r, &off))
+        return off + k <= 255 ? REACH_X : REACH_NONE;
+    if (in_frame(r->sym) && frame_offset(r->sym) <= 255 && frame_offset(r->sym) + k > 255)
+        return REACH_NONE;                  /* gen_elem_x's TSX/ABX, k past 255 */
+    return REACH_X;
+}
+
+static int bit_direct;          /* bit_at() gives a direct address */
+static const Expr *bit_ref;
+static unsigned bit_off;
+
+/* code that makes byte `k` of r reachable as bit_at(k) */
+static void bit_setup(const Expr *r, int reach, unsigned k)
+{
+    unsigned off;
+
+    bit_direct = reach == REACH_DIRECT;
+    bit_ref = r;
+    if (fixed_location(r, &off)) {
+        bit_off = off;
+        if (in_frame(r->sym)) {
+            frame_x(r->sym, off, k, 0);
+        } else if (!bit_direct) {
+            emit("LDX\t#%s", var_ref(r->sym->asm_name, off));
+            xop_name = NULL;
+            xop_disp = 0;
+        }
+    } else if (based_location(r, &off)) {
+        xop_disp = based_x(r->sym, off, 0);
+        xop_name = NULL;
+    } else {
+        gen_elem_x(r);
+    }
+}
+
+static const char *bit_at(unsigned k)
+{
+    return bit_direct ? var_ref(bit_ref->sym->asm_name, bit_off + k) : xop(k);
+}
+
+/* the constant and the other operand of a binary operator, if one is a
+   constant */
+static int const_operand(const Expr *e, const Expr **c, const Expr **v)
+{
+    if (e->rhs->kind == E_NUM) {
+        *c = e->rhs;
+        *v = e->lhs;
+    } else if (e->lhs->kind == E_NUM) {
+        *c = e->lhs;
+        *v = e->rhs;
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+/* V = V AND/OR/XOR constant (either way round) with AIM/OIM/EIM on V's
+   bytes that change, where V can be reached: it needs neither B nor D,
+   and the flags of PL/M (only + - PLUS MINUS SCL SCR DEC set them) are
+   left alone, as by the 6801 code.  An ADDRESS in an extended variable
+   whose bytes both change is left to LDD/ANDA/ANDB/STD, a bit faster. */
+static int gen_bit_assign(const Stmt *s)
+{
+    const Expr *t, *e = s->expr, *c, *v;
+
+    if (s->targets.len != 1)
+        return 0;
+    t = s->targets.items[0];
+    if (e->kind != E_BINARY || (e->op != OP_AND && e->op != OP_OR && e->op != OP_XOR)
+        || e->type != t->type || !const_operand(e, &c, &v) || !same_expr(v, t))
+        return 0;
+
+    unsigned identity = e->op == OP_AND ? 0xff : 0, m[2];
+    int change[2], n = 0, last = 0;
+    if (t->type == TY_BYTE) {
+        m[0] = c->value & 0xff;
+        change[0] = 1;
+        change[1] = 0;
+    } else {
+        m[0] = (c->value >> 8) & 0xff;
+        m[1] = c->value & 0xff;
+        change[0] = m[0] != identity;
+        change[1] = m[1] != identity;
+    }
+    for (int k = 0; k < 2; k++)
+        if (change[k]) {
+            n++;
+            last = k;
+        }
+    if (!n)
+        return 0;
+    int reach = bit_reach(t, (unsigned)last);
+    if (reach == REACH_NONE || (reach == REACH_EXT && n == 2))
+        return 0;
+    const char *mn = e->op == OP_AND ? "AIM" : e->op == OP_OR ? "OIM" : "EIM";
+    bit_setup(t, reach, (unsigned)last);
+    for (int k = 0; k < 2; k++)
+        if (change[k])
+            emit("%s\t#$%02X,%s", mn, m[k], bit_at((unsigned)k));
+    return 1;
+}
+
+/* IF/WHILE (V AND constant) = 0, <> 0 (either way round), or V AND
+   constant alone (its bit 0), with TIM on the byte the constant's bits
+   are in: branch to false_label unless the condition holds.  V AND
+   constant alone in an extended variable is left to LDAB/ANDB/LSRB,
+   which is as short. */
+static int gen_bit_test(const Expr *e, int false_label)
+{
+    const Expr *a = e, *c, *v;
+    int when_zero = 0, bare = 1;
+
+    if (e->kind == E_BINARY && (e->op == OP_EQ || e->op == OP_NE)) {
+        if (e->rhs->kind == E_NUM && e->rhs->value == 0)
+            a = e->lhs;
+        else if (e->lhs->kind == E_NUM && e->lhs->value == 0)
+            a = e->rhs;
+        else
+            return 0;
+        when_zero = e->op == OP_EQ;
+        bare = 0;
+    }
+    if (a->kind != E_BINARY || a->op != OP_AND || !const_operand(a, &c, &v)
+        || v->type != a->type)
+        return 0;
+    unsigned mask = c->value & (a->type == TY_BYTE ? 0xff : 0xffff), k = 0;
+    if (bare)
+        mask &= 1;                      /* IF tests bit 0 */
+    if (a->type == TY_ADDRESS) {
+        if ((mask >> 8) && (mask & 0xff))
+            return 0;                   /* bits in both bytes */
+        if (mask >> 8)
+            mask >>= 8;
+        else
+            k = 1;
+    }
+    int reach = bit_reach(v, k);
+    if (reach == REACH_NONE || (bare && reach == REACH_EXT))
+        return 0;
+    bit_setup(v, reach, k);
+    emit("TIM\t#$%02X,%s", mask, bit_at(k));
+    emit("%s\tL%d", when_zero ? "LBNE" : "LBEQ", false_label);
+    return 1;
+}
+
 /* ------------------------------------------------------------ statements */
 
 /* branch to label `false_label` unless e is true (bit 0 set) */
 static void gen_cond_false(const Expr *e, int false_label)
 {
+    if (hd6301 && gen_bit_test(e, false_label))
+        return;
     if (e->kind == E_BINARY && op_is_relational(e->op)) {
         gen_compare(e);
         emit("L%s\tL%d", branch_for(inverse(e->op)), false_label);
@@ -1335,7 +1612,7 @@ static void gen_case(const Stmt *s)
         emit("LBHS\tL%d", end);
         emit("ASLD");
         emit("ADDD\t#L%d+%d", tab, 2 * n);
-        d_to_x();
+        d_to_x_lose();
     }
     emit("LDX\t0,X");
     emit("JMP\t0,X");
@@ -1366,6 +1643,8 @@ static void gen_stmt(const Stmt *s)
     switch (s->kind) {
     case S_ASSIGN: {
         int widen = 0, w;
+        if (hd6301 && gen_bit_assign(s))
+            break;
         gen_expr(s->expr);
         for (int i = 0; i < s->targets.len; i++)
             widen |= ((Expr *)s->targets.items[i])->type == TY_ADDRESS;
@@ -1378,9 +1657,13 @@ static void gen_stmt(const Stmt *s)
             unsigned off;
             if (t->sym->predef == PRE_STACKPTR) {
                 /* S = D: TXS gives S = X - 1 */
-                d_to_x();
+                d_to_x_lose();
                 emit("INX");
                 emit("TXS");
+                if (hd6301 && i + 1 < s->targets.len) {
+                    emit("DEX");        /* D again, for the next target */
+                    emit("XGDX");
+                }
                 continue;
             }
             if (fixed_location(t, &off)) {
@@ -2029,6 +2312,7 @@ procedures:
 void codegen(FILE *f, const Program *prog, const CodegenOptions *opt)
 {
     out = f;
+    hd6301 = opt->hd6301;
     label_no = 0;
     npools = 0;
     depth = 0;
@@ -2049,6 +2333,8 @@ void codegen(FILE *f, const Program *prog, const CodegenOptions *opt)
        main module: crtplm.o calls its PLM_MAIN. */
     fprintf(out, "; generated by plmc01 from %s (%s module, for as01 and ld01)\n", src_name,
             sema_main ? "main" : "non-main");
+    if (hd6301)
+        emit("CPU\t6301\t\t; the HD6301/6303's instructions too");
     emit(".TEXT");
     if (sema_main)
         emit("EXPORT\tPLM_MAIN");

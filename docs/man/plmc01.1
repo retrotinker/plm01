@@ -7,6 +7,8 @@ plmc01 \- PL/M-80 compiler for the Motorola 6801 and Hitachi 6301 (in developmen
 .IR file ]
 .RB [ \-I
 .IR dir ]
+.RB [ \-\-cpu
+.IR cpu ]
 .RB [ \-\-vectors ]
 .I file.plm
 .br
@@ -72,6 +74,35 @@ files in
 .IR dir ,
 after the directory of the including file.
 May be given more than once.
+.TP
+.BI \-\-cpu " cpu"
+The processor the code is for:
+.B 6801
+or
+.B 6803
+(the default), plain MC6801 code, which runs on every 6801 and 6301; or
+.B 6301
+or
+.BR 6303 ,
+the Hitachi HD6301/6303, whose own instructions are then used too:
+.B XGDX
+where a value moves between D and X, and
+.BR AIM ,
+.BR OIM ,
+.B EIM
+and
+.B TIM
+for a variable ANDed, ORed or XORed with a constant and stored back, and
+for IF and WHILE tests of a variable ANDed with a constant.
+The output then starts with as01's
+.B CPU 6301
+directive, so it assembles without
+.BR "as01 \-c 6301" ,
+and the object is marked as HD6301 code; ld01 links it with the 6801
+runtime and hooks, and with modules compiled for either processor.
+Such a program is for the HD6301/6303 only
+.RB ( "sim6801 \-c 6303" );
+the HD6303 runs 6801 code too, so the option is an optimization.
 .TP
 .B \-\-vectors
 Also emit the vector table, $FFF0 to $FFFF: the reset vector, and the
@@ -162,7 +193,9 @@ The program was compiled (or the tokens or tree printed).
 An error in the program, or a file that couldn't be read or written.
 .TP
 .B 2
-A usage error.
+A usage error (such as an unknown
+.B \-\-cpu
+processor).
 .SH EXAMPLES
 Compile a program, assemble it, link it with the runtime and the sim6801
 hooks, and run it:
@@ -205,6 +238,18 @@ Check a program and print its syntax tree:
 .RS
 .EX
 plmc01 \-\-ast sum.plm
+.EE
+.RE
+.PP
+Compile a program for the HD6303, and run it on one:
+.PP
+.RS
+.EX
+plmc01 \-\-cpu 6303 \-o prog.s prog.plm
+as01 \-o prog.o prog.s
+ld01 \-T0x0100 \-Lruntime \-Lruntime/sim \-o prog.aout \-Cplm prog.o \-lhooks \-lplm
+objcopy01 \-O srec prog.aout prog.s19
+sim6801 \-c 6303 \-\-io 0xFF00 prog.s19
 .EE
 .RE
 .PP

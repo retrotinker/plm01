@@ -1,0 +1,4 @@
+/* PLMCARGS: --cpu 6809 */
+/* --cpu takes 6801, 6803, 6301 or 6303: a 6809 is plm09's. */
+P: DO;
+END P;

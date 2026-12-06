@@ -17,6 +17,8 @@ static void usage(FILE *f)
             "usage: plmc01 [options] file.plm\n"
             "  -o FILE       output assembly file, for as01 (default: stdout)\n"
             "  -I DIR        look for $INCLUDE files in DIR too\n"
+            "  --cpu CPU     the processor: 6801 or 6803 (the default), or 6301 or 6303\n"
+            "                (the HD6301's instructions too)\n"
             "  --vectors     also emit the vector table, $FFF0-$FFFF (main module only)\n"
             "  --tokens      print the token stream and stop\n"
             "  --ast         print the syntax tree and stop\n"
@@ -36,7 +38,7 @@ static char *read_file(const char *path)
 int main(int argc, char **argv)
 {
     const char *path = NULL, *out_path = NULL;
-    int tokens = 0, ast = 0, vectors = 0;
+    int tokens = 0, ast = 0, vectors = 0, hd6301 = 0;
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -52,6 +54,17 @@ int main(int argc, char **argv)
             ast = 1;
         } else if (!strcmp(a, "--vectors")) {
             vectors = 1;
+        } else if (!strcmp(a, "--cpu") && i + 1 < argc) {
+            const char *c = argv[++i];
+            if (!strcmp(c, "6801") || !strcmp(c, "6803")) {
+                hd6301 = 0;
+            } else if (!strcmp(c, "6301") || !strcmp(c, "6303")) {
+                hd6301 = 1;
+            } else {
+                fprintf(stderr, "plmc01: unknown processor '%s' for --cpu "
+                        "(6801, 6803, 6301 or 6303)\n", c);
+                return 2;
+            }
         } else if (!strcmp(a, "-I") && i + 1 < argc) {
             lex_add_include_dir(argv[++i]);
         } else if (!strcmp(a, "-o") && i + 1 < argc) {
@@ -81,7 +94,7 @@ int main(int argc, char **argv)
     }
     sema_program(prog);
 
-    CodegenOptions opt = { vectors };
+    CodegenOptions opt = { vectors, hd6301 };
     FILE *f = stdout;
     if (out_path && !(f = fopen(out_path, "w")))
         fatal("%s: %s", out_path, strerror(errno));

@@ -46,7 +46,7 @@ RUNTIME_LIBS := runtime/crtplm.o runtime/libplm.a $(HOOK_LIBS)
 
 N ?= 200
 
-.PHONY: all runtime install rpm srpm docs test man-test rt-test lex-test parse-test err-test run-test obj-test mc10-test xroar-mc10-test xroar-alice-test fuzz-test run clean
+.PHONY: all runtime install rpm srpm docs test man-test rt-test lex-test parse-test err-test run-test obj-test mc10-test xroar-mc10-test xroar-alice-test fuzz-test run6303-test obj6303-test fuzz6303-test run clean
 
 all: $(PLMC) runtime
 
@@ -137,17 +137,18 @@ srpm: $(TARBALL) $(DOCPATCH)
 
 .FORCE:
 
-# every suite: rt, run, obj, mc10 and fuzz use mc6801-tools and sim6801,
+# every suite: rt, run, obj, mc10 and fuzz use mc6801-tools and sim6801
+# (run6303, obj6303 and fuzz6303 too, compiling with --cpu 6303),
 # man, lex, parse and err only plmc01, python3 and groff; xroar-mc10 and
 # xroar-alice also XRoar and the machine's ROM (MC10_ROM, ALICE_ROM), and
 # skip themselves without
-test: rt-test man-test lex-test parse-test err-test run-test obj-test mc10-test xroar-mc10-test xroar-alice-test fuzz-test
+test: rt-test man-test lex-test parse-test err-test run-test obj-test mc10-test xroar-mc10-test xroar-alice-test fuzz-test run6303-test obj6303-test fuzz6303-test
 
-man-test lex-test parse-test err-test rt-test run-test obj-test mc10-test xroar-mc10-test xroar-alice-test: all
+man-test lex-test parse-test err-test rt-test run-test obj-test mc10-test xroar-mc10-test xroar-alice-test run6303-test obj6303-test: all
 	tests/run_tests.sh $(@:-test=)
 
-fuzz-test: all
-	tests/run_tests.sh fuzz $(N)
+fuzz-test fuzz6303-test: all
+	tests/run_tests.sh $(@:-test=) $(N)
 
 run: all
 	@test -n "$(F)" || { echo "usage: make run F=file.plm" >&2; exit 2; }
