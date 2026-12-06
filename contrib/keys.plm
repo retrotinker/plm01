@@ -1,0 +1,24 @@
+/* keys.plm: for the MC-10 or Alice (make TARGET=mc10).  Clears the screen,
+   then echoes the keys typed and counts them, until ENTER; then prints the
+   count and returns to BASIC. */
+KEYS: DO;
+PUTCH: PROCEDURE (C) EXTERNAL; DECLARE C BYTE; END PUTCH;
+PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
+GETCH: PROCEDURE BYTE EXTERNAL; END GETCH;
+CLS: PROCEDURE EXTERNAL; END CLS;
+DECLARE (C, I) BYTE, N ADDRESS;
+DECLARE PROMPT(*) BYTE DATA ('TYPE, THEN ENTER', 10);
+CALL CLS;
+DO I = 0 TO LAST(PROMPT);
+    CALL PUTCH(PROMPT(I));
+END;
+N = 0;
+C = GETCH;
+DO WHILE C <> 13;
+    CALL PUTCH(C);
+    N = N + 1;
+    C = GETCH;
+END;
+CALL PUTCH(10);
+CALL PUTDEC(N);
+END KEYS;
