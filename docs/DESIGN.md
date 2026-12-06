@@ -3,7 +3,7 @@
 This is the design document. plm01 is a fork of plm09, a PL/M-80 compiler
 for the 6809, and is being turned into a compiler for the MC6801/6803 and
 HD6301/6303 in the [milestones](#milestones) below. Sections describe what
-is built at the current milestone (M5), what is still to be done for the
+is built at the current milestone (M7), what is still to be done for the
 6801, and the plan for the rest. The user manual is `plmc01.md` (PDF
 alongside).
 
@@ -56,6 +56,7 @@ runtime/  the 6801 runtime for as01/ld01 (M2), built in place by make:
           crt0.s (-> crtplm.o)  mul16.s div16.s copy.s time.s parity.s (-> libplm.a)
           sim/hooks.s (-> sim/libhooks.a: sim6801 --io 0xFF00)
           mc10/hooks.s (-> mc10/libhooks.a: the MC-10 and the Alice under Micro Color BASIC; M5)
+          psion/hooks.s (-> psion/libhooks.a: the Psion Organiser II XP), psion/psion.ld (its ld01 script; M7)
           example/hooks.s (template: the 6801's on-chip SCI)
           vectors.ld (the ld01 script for --vectors programs: the vector table at $FFF0; M4)
 tests/    run_tests.sh
@@ -66,11 +67,14 @@ tests/    run_tests.sh
           obj/NAME/main.plm + other modules + main.out[+.rc][+.in] (M4; also obj6303, M6)
           mc10/*.plm [+.out[+.in][+.rc]] [+.screen[+.keys]], mc10/obj/ (main.plm util.plm main.out main.screen),
           mc10/fakerom.s + fakerom.ld (the stand-in ROM) (M5)
+          psion/*.plm [+.out[+.in][+.rc]] [+.screen[+.keys]], psion/fakeos.s + fakeos.ld (the stand-in
+          operating system), psion/ob3tool.py (OB3/OPK checker, loader), psion/psionxp.lua (MAME) (M7)
 tools/    rpmdocs.py (the RPM's documentation patch: runtime paths to the installed runtime)
           mc10_screen.py (the MC-10's text screen from an XRoar snapshot; M5)
+          plmob3.c (plmob3: Psion OB3 files and OPK images of programs, built and installed; M7)
 contrib/  Makefile hello.plm sum.plm keys.plm, obj/ (examples built with an installed plm01: as01, ld01, sim6801;
-          TARGET=mc10: .c10 cassette files)
-docs/     DESIGN.md  plmc01.md/.pdf  tex/footnotehyper.sty  man/plmc01.1
+          TARGET=mc10: .c10 cassette files; TARGET=psion: OB3 files and OPK images)
+docs/     DESIGN.md  plmc01.md/.pdf  tex/footnotehyper.sty  man/plmc01.1 man/plmob3.1
 .github/workflows/ci.yml
 ```
 
@@ -78,19 +82,19 @@ docs/     DESIGN.md  plmc01.md/.pdf  tex/footnotehyper.sty  man/plmc01.1
 
 | Target | Effect |
 |---|---|
-| `all` | builds `build/plmc01` with `-std=c11 -Wall -Wextra $(WERROR) $(CPPFLAGS) $(CFLAGS)` and `$(LDFLAGS)`; `CFLAGS` (default `-O2 -g`) and `LDFLAGS` can be replaced, as rpmbuild does, and `WERROR` (default `-Werror`) is emptied by the spec; `VERSION` (0.6.1) becomes `PLM01_VERSION`, printed by `--version`. Also `runtime`: `runtime/crtplm.o`, `runtime/libplm.a` (`RT_MODULES`) and `runtime/sim/libhooks.a` and `runtime/mc10/libhooks.a` (`HOOK_TARGETS`), in place, with `$(AS01)` and `$(AR01)` (default `as01`, `ar01`) |
-| `install` | copies `plmc01` to `$(DESTDIR)$(BINDIR)`, its man page to `$(DESTDIR)$(MANDIR)/man1`, and the runtime (`runtime/*.s`, `crtplm.o`, `libplm.a`, `vectors.ld`, and `sim/`, `mc10/` and `example/` with their sources and libraries) to `$(DESTDIR)$(DATADIR)/plm01/runtime`; `BINDIR` defaults to `$(PREFIX)/bin`, `MANDIR` to `$(PREFIX)/share/man`, `DATADIR` to `$(PREFIX)/share`, `PREFIX` to `/usr/local` |
-| `rpm`, `srpm` | `git archive` of the tag `v$(VERSION)` (HEAD if there is none yet; the same files as GitHub's release archive, the spec's `Source0`) to `build/rpm/SOURCES/plm01-$(VERSION).tar.gz`, and the documentation patch `plm01-$(VERSION)-datadir.patch`: `tools/rpmdocs.py` run on the files of `RPMDOCS` (README.md, docs/plmc01.md, docs/man/plmc01.1) in an unpacked copy of the tarball, which rewrites every `-Lruntime`, `-Sruntime/...`, `-I runtime` and `runtime/...` path to `$(rpm --eval %{_datadir})/plm01/runtime`, and swaps each `<!-- source-paths -->` block (`.\" source-paths` in the man page) for the `installed-paths` block before it, with `@RUNTIME@` filled in (it fails if a file doesn't change). Then (for `rpm`, after removing earlier builds' `RPMS` and `SRPMS`) `rpmbuild -ba`/`-bs plm01.spec` with `_topdir` `build/rpm`. The spec applies the patch, builds plmc01 and the runtime, rebuilds the PDF from the patched Markdown into the noarch `plm01-doc`, installs the runtime in `%{_datadir}/plm01/runtime`, and `%check` runs the suites that need nothing beyond mc6801-tools, sim6801, python3 and groff (all but xroar-mc10 and xroar-alice) |
-| `test` | runs the suites rt, man, lex, parse, err, run, obj, mc10, xroar-mc10, xroar-alice, fuzz, run6303, obj6303, fuzz6303 (the xroar ones skip themselves without XRoar or the ROMs) |
-| `rt-test`, `man-test`, `lex-test`, `parse-test`, `err-test`, `run-test`, `obj-test`, `mc10-test`, `xroar-mc10-test`, `xroar-alice-test`, `run6303-test`, `obj6303-test` | one suite each |
+| `all` | builds `build/plmc01` with `-std=c11 -Wall -Wextra $(WERROR) $(CPPFLAGS) $(CFLAGS)` and `$(LDFLAGS)`; `CFLAGS` (default `-O2 -g`) and `LDFLAGS` can be replaced, as rpmbuild does, and `WERROR` (default `-Werror`) is emptied by the spec; `VERSION` (0.7.0) becomes `PLM01_VERSION`, printed by `--version`; `build/plmob3` from `tools/plmob3.c` with the same flags. Also `runtime`: `runtime/crtplm.o`, `runtime/libplm.a` (`RT_MODULES`) and `runtime/sim/libhooks.a`, `runtime/mc10/libhooks.a` and `runtime/psion/libhooks.a` (`HOOK_TARGETS`), in place, with `$(AS01)` and `$(AR01)` (default `as01`, `ar01`) |
+| `install` | copies `plmc01` and `plmob3` to `$(DESTDIR)$(BINDIR)`, their man pages to `$(DESTDIR)$(MANDIR)/man1`, and the runtime (`runtime/*.s`, `crtplm.o`, `libplm.a`, `vectors.ld`, and `sim/`, `mc10/`, `psion/` (with `psion.ld`) and `example/` with their sources and libraries) to `$(DESTDIR)$(DATADIR)/plm01/runtime`; `BINDIR` defaults to `$(PREFIX)/bin`, `MANDIR` to `$(PREFIX)/share/man`, `DATADIR` to `$(PREFIX)/share`, `PREFIX` to `/usr/local` |
+| `rpm`, `srpm` | `git archive` of the tag `v$(VERSION)` (HEAD if there is none yet; the same files as GitHub's release archive, the spec's `Source0`) to `build/rpm/SOURCES/plm01-$(VERSION).tar.gz`, and the documentation patch `plm01-$(VERSION)-datadir.patch`: `tools/rpmdocs.py` run on the files of `RPMDOCS` (README.md, docs/plmc01.md, docs/man/plmc01.1, docs/man/plmob3.1) in an unpacked copy of the tarball, which rewrites every `-Lruntime`, `-Sruntime/...`, `-I runtime` and `runtime/...` path to `$(rpm --eval %{_datadir})/plm01/runtime`, and swaps each `<!-- source-paths -->` block (`.\" source-paths` in the man page) for the `installed-paths` block before it, with `@RUNTIME@` filled in (it fails if a file doesn't change). Then (for `rpm`, after removing earlier builds' `RPMS` and `SRPMS`) `rpmbuild -ba`/`-bs plm01.spec` with `_topdir` `build/rpm`. The spec applies the patch, builds plmc01 and the runtime, rebuilds the PDF from the patched Markdown into the noarch `plm01-doc`, installs the runtime in `%{_datadir}/plm01/runtime`, and `%check` runs the suites that need nothing beyond mc6801-tools, sim6801, python3 and groff (all but xroar-mc10, xroar-alice and mame-psionxp) |
+| `test` | runs the suites rt, man, lex, parse, err, run, obj, mc10, xroar-mc10, xroar-alice, psion, mame-psionxp, fuzz, run6303, obj6303, fuzz6303 (the xroar ones skip themselves without XRoar or the ROMs, mame-psionxp without MAME or the ROMs) |
+| `rt-test`, `man-test`, `lex-test`, `parse-test`, `err-test`, `run-test`, `obj-test`, `mc10-test`, `xroar-mc10-test`, `xroar-alice-test`, `psion-test`, `mame-psionxp-test`, `run6303-test`, `obj6303-test` | one suite each |
 | `fuzz-test N=200`, `fuzz6303-test N=200` | the fuzz suite with N seeds (the generator is built with `$(CC)`, which the Makefile exports); `fuzz6303` with `--cpu 6303` |
 | `run F=x.plm` | compiles, assembles, links and runs one program (`tests/run_tests.sh one`), then prints its output and `rc=N` |
 | `docs` | build `docs/*.pdf` from the Markdown (pandoc + xelatex) |
 | `clean` | remove `build/` |
 
-**CI.** `.github/workflows/ci.yml`: `make test` with gcc and clang in a `fedora:44` container (make, the compiler, python3, groff and diffutils), with mc6801-tools' `as`, `ar` and `ld` directories (as01, ar01, ld01, objcopy01) and sim6801 built from their masters and put on PATH, so a change there that breaks plm01 shows; the xroar-mc10 and xroar-alice suites skip themselves there (no XRoar, no ROMs). Failing runs upload `build/tests/`.
+**CI.** `.github/workflows/ci.yml`: `make test` with gcc and clang in a `fedora:44` container (make, the compiler, python3, groff and diffutils), with mc6801-tools' `as`, `ar` and `ld` directories (as01, ar01, ld01, objcopy01) and sim6801 built from their masters and put on PATH, so a change there that breaks plm01 shows; the xroar-mc10, xroar-alice and mame-psionxp suites skip themselves there (no XRoar, no MAME, no ROMs). Failing runs upload `build/tests/`.
 
-**Test runner.** `tests/run_tests.sh SUITE` runs one suite; man, lex, parse and err need only plmc01, python3 and groff. rt, run, obj, mc10, xroar-mc10, xroar-alice, fuzz and `one` look up as01, ld01, objcopy01 and sim6801 through `need_tools()` only when such a suite runs: from PATH, or `AS01=`, `LD01=`, `OBJCOPY01=`, `SIM6801=` (the Makefile exports them), failing with exit status 2 and the project's URL if one is missing; programs run in `sim6801 --io 0xFF00` (`SIMIO`). M6: `run6303`, `obj6303` and `fuzz6303` call `cpu_6303()` (`CPUARGS=(--cpu 6303)` for plmc01, `SIMCPU=(-c 6303)` in `SIMIO`) and then the run, obj and fuzz suites, whose test names and `build/tests` files use `$SUITE`; with `CPUARGS` empty, `compile_plm` fails on any HD6301 line (`HD6301_OPS`) in the output. `fuzz N FIRST` (and `fuzz6303`) runs seeds FIRST to FIRST + N − 1. `compile_plm` and `link_prog` fail a test on any as01 or ld01 output. A run test's first lines may give options: `/* PLMCARGS: ... */` (line 1) to plmc01, `/* LDARGS: ... */` (lines 1-2) to ld01, `/* SIMARGS: ... */` (lines 1-3, M4) to sim6801; with `--vectors` among the compiler options the program is linked with `-Sruntime/vectors.ld` straight to S-records. (M3's `/* M4: ... */` skip lines and the obj suite's "not yet" went in M4.)
+**Test runner.** `tests/run_tests.sh SUITE` runs one suite; man, lex, parse and err need only plmc01, python3 and groff. rt, run, obj, mc10, xroar-mc10, xroar-alice, psion, mame-psionxp, fuzz and `one` look up as01, ld01, objcopy01 and sim6801 through `need_tools()` only when such a suite runs: from PATH, or `AS01=`, `LD01=`, `OBJCOPY01=`, `SIM6801=` (the Makefile exports them), failing with exit status 2 and the project's URL if one is missing; programs run in `sim6801 --io 0xFF00` (`SIMIO`). M6: `run6303`, `obj6303` and `fuzz6303` call `cpu_6303()` (`CPUARGS=(--cpu 6303)` for plmc01, `SIMCPU=(-c 6303)` in `SIMIO`) and then the run, obj and fuzz suites, whose test names and `build/tests` files use `$SUITE`; with `CPUARGS` empty, `compile_plm` fails on any HD6301 line (`HD6301_OPS`) in the output. `fuzz N FIRST` (and `fuzz6303`) runs seeds FIRST to FIRST + N − 1. `compile_plm` and `link_prog` fail a test on any as01 or ld01 output. A run test's first lines may give options: `/* PLMCARGS: ... */` (line 1) to plmc01, `/* LDARGS: ... */` (lines 1-2) to ld01, `/* SIMARGS: ... */` (lines 1-3, M4) to sim6801; with `--vectors` among the compiler options the program is linked with `-Sruntime/vectors.ld` straight to S-records. (M3's `/* M4: ... */` skip lines and the obj suite's "not yet" went in M4.) M7: `psion` and `mame-psionxp` call `cpu_6303()` too; a `tests/psion` program's `/* PLMOB3ARGS: ... */` line (lines 1-3) gives plmob3 options; `psion_link` links at 0 and `$0101` with `psion.ld`, `psion_ob3` runs plmob3 and `ob3tool.py check`, `psion_run` loads the procedure (`ob3tool.py srec`) and the stand-in operating system linked for its address.
 
 ## Language subset (tiny core)
 **Source**
@@ -626,7 +630,7 @@ as01 facts to keep in mind (from mc6801-tools' notes): location counters 0–1 t
 | `sim` | M2 (done) | sim6801 with `--io 0xFF00`: sim6809's I/O block (put/get character, exit status, print decimal, interrupt lines, timer, cycle counter) |
 | `example` | M2 (done) | a template on the 6801's on-chip SCI, copied and edited for other boards |
 | `mc10` | M5 (done) | the TRS-80 MC-10 with the 16K RAM pack, and the Matra Alice: ROM calls and RAM vectors, `.c10` cassette files by objcopy01, a stand-in ROM in sim6801, screen tests under XRoar (below) |
-| `psion` | M7 | the Psion Organiser II (HD6303) |
+| `psion` | M7 (done) | the Psion Organiser II XP (HD6303X): the operating system's services and RAM vectors, programs as OPL procedures made by plmob3 (OB3 files for the Comms Link, OPK images), a stand-in operating system in sim6801, tests under MAME (below) |
 | `hx20` | M8 | the Epson HX-20 (two HD6301s) |
 
 ### The MC-10 and Alice target (M5)
@@ -731,13 +735,188 @@ again, or else the hooks' B. Loaded after the program, so its S9 entry
 wins; sim6801 runs with `--rom 0xE000` (the I/O block at `$FF00` still
 works there).
 
+### The Psion Organiser II XP target (M7)
+
+`runtime/psion/hooks.s`, `runtime/psion/psion.ld` and `tools/plmob3.c`
+run programs on the **Psion Organiser II XP** (the maintainer's choice:
+the XP only), delivered as **OB3 files that the Comms Link loads**. The
+compiler's output stays target-independent: the target is the hooks, a
+link script and a post-processing tool.
+
+**Sources** (Jaap Scherphuis's copies of Psion's documentation, at
+https://www.jaapsch.net/psion/; no copy is in the repository):
+
+| Document | What it gave |
+|---|---|
+| Technical Reference Manual (`tech.htm`), ch. 2.3.2, 2.4.4 | the memory map: RAM `$2000`--`$5FFF` on the XP, ROM `$8000`--`$FFFF`, I/O `$0100`--`$03FF`; the HD6303X at 3.6864 MHz / 4 = 0.9216 MHz (ch. 2.2; 5.5.2 confirms 921600 Hz) |
+| ch. 5.1 | services: `SWI` and the service's number in the next byte; A, B, X trashed unless stated; errors as carry and B; the scratch words UTW_S0--S5 (`$41`--`$4C`) trashed by any service |
+| ch. 5.1.8 | the services' numbers: DP$EMIT 16, KB$GETK 72 (and the rest) |
+| ch. 5.2.2 | the XP's model byte (`$FFE8` = 1) |
+| ch. 5.5, 5.6.1 | the interrupts: NMI (the clock, once a second), OCI (the keyboard, every 50 ms) used by the system, SWI's dispatcher, TRAP; all go through RAM vectors (BTA_2IQ .. BTA_NMI, `$2042`--`$2055`) |
+| ch. 6.2--6.5 | the memory map in detail: page zero `$40`--`$DF` the system's, `$E0`--`$FF` transient; the processor stack is the top `$100` of RAM (`$5F00`--`$5FFF`), the language stack below it from BTA_SBAS; RTA_SP, RTA_PC (`$A5`, `$A9`); the system's variables (BTA_VECT, the vectors, DPT_TLIN/BLIN, KBT_BUFF ...); 256 bytes kept free |
+| ch. 7.3.4, 7.6.3 | the keyboard buffer (KBT_BUFF, KBB_BACK, KBB_NKYS) and KB$GETK (keeps A and X) |
+| ch. 8.3.4 | DP$EMIT and its control characters |
+| ch. 17.2, 17.7.32, 17.21 | procedures on the language stack: the header, the variables, the Q code; QCO_RUN_ASSEM (`$89`) "runs the code immediately after the operator", returning B and carry; QCO_RETURN, QI_INT_CON, QCO_INT_TO_NUM, RTF_GET, QCO_DROP_WORD |
+| ch. 11.1.2, and `fileform.htm` 1.7 | the system's own relocatable object format (code linked at 0 and a fix-up list, for device code loaded by DV$LOAD) |
+| `qcodes.htm` | the procedure file's object code: VVVV (variable space, including the 2-byte global name table length), QQQQ, the tables, the Q code; a procedure is copied onto the language stack each time it runs, even from A:; the variable space is right after the Q code; the LZ's "stop sign" (`59 B2`), not used on the XP; an OB3 file next to an LNO file |
+| `fileform.htm` | OB3 (`ORG`, the data block's length, type `$83`, the data block: the object code and the source, each after its length), OPK (`OPK`, a 3-byte length, the pack image), the pack header (flags, size, checksum), short and long records, block files |
+| `mcstore.htm` | where machine code can live: in a variable, inside a procedure's object code (relocatable), above the language stack, ... |
+| `mancomms.htm` (the Comms Link manual), ch. 7.5 | `XTRECV:(remote$,local$,type%)`: type 3 copies a procedure file (`.OB3`) as it is; the menu's RECEIVE takes only source |
+| `manxp.htm` (the XP's manual) | running procedures (PROG, RUN), USR |
+
+**Delivery and running: QCO_RUN_ASSEM.** The program becomes an OPL
+procedure whose Q code is QCO_RUN_ASSEM followed by machine code. The
+manual's alternatives were worse here: machine code poked into a
+variable (slow, size-limited), or kept above the language stack (a
+permanent reservation, set up by a separate procedure). The machine code
+travels inside the procedure, in its Q code: a stub, then the Q code
+that returns, then the relocation table and the program. OPL copies a
+procedure onto its language stack each time it runs, so the program is
+relocated afresh at each run, wherever the stack is. Under MAME, the XP's
+ROM calls the code after the operator with `JSR` after loading X from
+RTA_PC (which points at the operator), and then adds **1** to RTA_PC
+whatever B is (the manual says B is the distance; ROMs 2.4, 2.6 and 3.1
+behave the same), and ignores carry. So the stub sets RTA_PC itself, to
+the byte before the next Q code, and returns with B = 1 and carry clear,
+which is right under either reading.
+
+**Relocation.** plmc01's code is absolute (extended addresses, `LDX #`,
+`JSR`, DO CASE tables, data pointers). ld01 writes no relocations, so
+plmob3 takes the program linked twice, at 0 and at `$0101`, both as
+S-records: the bytes that differ are the 16-bit addresses (both bytes of
+a relocated word differ by `$0101`'s parts, with any carry, so pairing
+the differing bytes is unambiguous); anything else that differs is
+refused (as01 never makes an 8-bit relocation: an 8-bit operand must be
+absolute). The table is a byte per address, its distance from the
+previous one (the first from the byte before the image), 0 meaning 255
+further on with nothing there: about one byte per address, where the
+system's own fix-up list takes two. `psion.ld` is ld01's default script
+with `.bss` loaded (written as zeros), so that the S-records hold the
+whole program, `.BSS` included (`RT_ENTRYS`, `RT_COPY`'s words, the
+hooks' data), and plmob3 needs nothing but the two files.
+
+**The stub** (109 bytes, 120 with `-s`; HD6303, using `XGDX`) finds its
+address with `BSR`/`PULX`, saves S inside itself, keeps its variables
+(the table pointer, the address, DELTA, the count) on the stack, adds
+DELTA = load address − link address to each listed word, sets S to its
+own stack with `-s`, calls the entry point (`crtplm.o`'s `RT_START`),
+then finds itself again, restores S, writes the exit status (B from
+`PLM_EXIT`) into the QI_INT_CON after it, sets RTA_PC, and returns. A
+first version kept its variables in UTW_S0--S2: the keyboard interrupt
+changed them during the relocation and the program crashed (the
+`psion` suite's stand-in operating system now changes `$41`--`$4C` on
+every NMI and service, so this can't come back unnoticed). The
+relocation takes about 75 cycles an address.
+
+**The procedure.** Header: VVVV = `-m` + `-s` + 2 (the global name
+table's length word, 0, at the top of the variable space), QQQQ, no
+parameters, empty tables. Q code: `89`, the stub, (`91 83`: GET and
+DROP_WORD, with `-w`), `22 hh ll` (QI_INT_CON, the exit status), `86`
+(QCO_INT_TO_NUM), `79` (QCO_RETURN), the table, the image. The procedure
+is a floating-point one (its name has no `%`, which the Comms Link's PC
+program would turn into `_` in a file name), so it returns the exit
+status converted (`HELLO:` in the calculator shows `=42` for `EXIT(42)`).
+OPL zeroes the variable space, which is right after the Q code, so
+**MEMORY** (`__end`, the image's end) is the start of the variable space:
+`-m` reserves its bytes, and `-s` a stack after them. The OB3 file is
+`ORG`, the data block's length, `$83`, and the data block: the object
+code's length, the object code, a source length of 0. The OPK image (for
+MAME) is an 8K (or larger) datapak: the pack header (`$7A`, or `$7E`
+when paged above 16K; the size in 8K blocks; the checksum of its first
+four words), the MAIN file's header (`09 81 "MAIN    " 90`, as sizing a
+pack writes it), the procedure's name record (`09 83` and the name),
+a long record (`02 80`, the length, the data block), then `$FFFF`.
+plmob3 is C (built and installed with plmc01, so the RPM stays
+arch-specific with no new run-time dependency), like the rest of what
+users run.
+
+**The stack.** `RT_STACKTOP` is 0 (as the maintainer asked), so by
+default the program runs on the processor stack, `$5F00`--`$5FFF`: run
+from the PROG menu, STACKPTR reads `$5FE1`, and the system's interrupts
+and services need some of the rest (the OS's `SWI` dispatcher alone
+pushes 7 bytes and a return address), so about 200 bytes are free.
+Below `$5F00` is the language stack: overflowing into it crashes the
+machine (TRAP; under MAME the `deep` test, 100 REENTRANT calls, does
+exactly that without `-s`). `plmob3 -s` puts a stack in the procedure's
+variable space instead (the stub switches to it and back; interrupts and
+services then run on it too).
+
+**The hooks.** `PUTCH` sends LF as CR LF through DP$EMIT, so that the
+simulator's line structure carries over (DP$EMIT's LF alone moves down a
+line; on the bottom line it scrolls the display up); `PUTDEC` ends with
+the same; `CLS` is DP$EMIT 12; `GETCH` is KB$GETK. `PLM_EXIT` puts back
+the RAM vectors `PLM_SETINT` changed and returns with `LDS RT_ENTRYS` /
+`RTS` (to the stub) and interrupts enabled: OPL runs with them enabled,
+and a program may have disabled them or end in an interrupt procedure.
+`RT_CYCLES100` 92 (0.9216 MHz), `RT_TIMEK` 15: a unit of 90 cycles,
+97.7 µs. The hooks keep to the MC6801 instructions, as all of plm01's
+runtime does.
+
+**INTERRUPT on the XP.** The HD6303X's vectors at `$FFEA`--`$FFFF` are
+in ROM and jump through the RAM vectors, so `PLM_SETINT` writes the
+entry into BTA_SIO (0), BTA_TOI (1), BTA_ICI (3) or BTA_1IQ (4), saving
+the old value for `PLM_EXIT`; OCI (2) and NMI (6) are the system's
+keyboard and clock interrupts, which a program must leave alone, so
+their procedures are never installed (as SWI, 5, and the numbers above
+6, which plmc01 refuses anyway). The keyboard interrupt resets the
+free-running counter every 50 ms, so TOI never comes; ICI and IRQ1
+depend on what is in the top slot. The XP's extra vectors (IRQ2, CMI,
+TRAP) have no INTERRUPT number.
+
+**Memory limits.** Measured under MAME on an XP with nothing stored
+(ALA_FREE `$2483`, RTA_SP `$5F00` at the menu): a procedure on a datapak
+of 12.5K ran, one of 15K gave `OUT OF MEMORY IN B:BIG`; in A: a
+procedure takes its size twice (stored, and loaded), so about 7K.
+
+**Stand-in operating system** (`tests/psion/fakeos.s`, placed by
+`fakeos.ld` at `$8000` with the vectors at `$FFEA`; `-A PROC=0x...`):
+sets S to `$5FE8`, the RAM vectors to `RTI`s (NMI's to a routine that
+changes `$41`--`$4C`), sim6801's timer to raise NMI every 741
+instructions, RTA_PC to PROC; checks for QCO_RUN_ASSEM, enables
+interrupts and calls the stub with `JSR 1,X` as the ROM does; then
+checks carry clear and B = 1 (94), S (99), the I mask clear (97) and the
+RAM vectors (98), steps RTA_PC by one and interprets GET, DROP_WORD,
+INT_TO_NUM, QI_INT_CON and RETURN (92 for anything else), whose integer
+is the exit status. `SWI` goes straight to its dispatcher: DP$EMIT
+writes A to the I/O block and changes A, B and X; KB$GETK reads B from
+it, keeping A and X, and ends the run with 91 at the end of the input
+(where a real XP would wait forever); both change `$41`--`$4C`; another
+service ends the run with 96. `tests/psion/ob3tool.py srec` loads the
+procedure: its Q code at the address, then its variable space as zeros.
+`ob3tool.py check` checks plmob3's output independently of plmob3: the
+OB3 file's framing and header, the Q code's `$89` start and fixed tail,
+the image at its end, the relocation table recomputed from the two
+links, and the OPK image's header, checksum, records and terminator.
+
+**Under MAME** (`mame psionxp`, 0.289 here): `-dpak1 X.OPK` puts the
+datapak in slot B: (MAME's datapack device reads the OPK format: the
+pack's first two bytes give its ID and size). The keys go into the
+system's keyboard buffer from the Lua script (KBT_BUFF/KBB_BACK/KBB_NKYS,
+as the manual's ch. 7.3.4 shows a program inserting keys), one at a time
+when it is empty: MAME's psion2 keyboard has no `PORT_CHAR`s, so
+`natkeyboard` can't type. The display is read from DPT_TLIN/DPT_BLIN,
+the system's copy of it. The suite runs procedures from the calculator
+(`C`, EXE, `X:`, EXE: the calculator finds the procedure on B: and shows
+its result), which gives both the program's display (while its `-w` GET
+waits) and its exit status. MAME facts relied on: the warning about the
+LCD controller's ROM ("NEEDS REDUMP") waits for a key unless the UI
+option `skip_warnings` is set (an `ui.ini` in `-inipath`; MAME remembers
+a dismissed warning in its cfg, which hid this at first); with
+`-nothrottle -video none -sound none` a run of 600 emulated seconds ends
+as soon as the script calls `manager.machine:exit()` (each test takes
+well under a second); the machine goes from empty NVRAM to the main
+menu by a cold start (Psion's copyright first), with no ON key needed,
+and keys typed from the 100th frame on reach the menu; the default BIOS is
+ROM 3.1 (`31-xp.rom`, in MAME's parent set `psioncm.zip`), and 2.4 and
+2.6 (`-bios v24`, `v26`) run the procedures the same.
+
 ## Simulator
-The tests run programs in sim6801 (https://github.com/retrotinker/sim6801, local clone `~/claude/sim6801`, with its own CLAUDE.md), a headless MC6801/6803 simulator (`-c 6301` for the HD6301/6303) split out of mc6801-tools at 2.3.0 and extended for plm01: with `--io BASE` it has sim6809's I/O block and exit statuses (the port's byte, 124 at the instruction limit, 125 for an illegal opcode, 2 for a usage error), interrupts and the cycle counter. A change there that plm01 needs is made, released and packaged in sim6801 first. The rt (M2), run and fuzz (M3) suites run their programs with `--io 0xFF00`, run6303, obj6303 and fuzz6303 (M6) with `-c 6303` too (sim6801's HD6303 counts, from the HD6301V1 data sheet), and the mc10 suite (M5) with `--io 0xFF00 --rom 0xE000` and a stand-in ROM loaded after the program; the cycle counter (+12..+15, latched by reading +12) times `RT_TIME`, and the interrupt lines (+6, +7) test `PLM_SETINT`.
+The tests run programs in sim6801 (https://github.com/retrotinker/sim6801, local clone `~/claude/sim6801`, with its own CLAUDE.md), a headless MC6801/6803 simulator (`-c 6301` for the HD6301/6303) split out of mc6801-tools at 2.3.0 and extended for plm01: with `--io BASE` it has sim6809's I/O block and exit statuses (the port's byte, 124 at the instruction limit, 125 for an illegal opcode, 2 for a usage error), interrupts and the cycle counter. A change there that plm01 needs is made, released and packaged in sim6801 first. The rt (M2), run and fuzz (M3) suites run their programs with `--io 0xFF00`, run6303, obj6303 and fuzz6303 (M6) with `-c 6303` too (sim6801's HD6303 counts, from the HD6301V1 data sheet), the mc10 suite (M5) with `--io 0xFF00 --rom 0xE000` and a stand-in ROM loaded after the program, and the psion suite (M7) with `-c 6303 --io 0xFF00 --rom 0x8000` and a stand-in operating system loaded after the procedure (with the timer raising NMI); the cycle counter (+12..+15, latched by reading +12) times `RT_TIME`, and the interrupt lines (+6, +7) test `PLM_SETINT`.
 
 ## Test suites
 | Suite | Milestone | Contents |
 |---|---|---|
-| man | M1 | `docs/man/plmc01.1` formats without warnings (`groff -man -ww -z`) and names every option `plmc01 --help` lists |
+| man | M1, M7 | `docs/man/plmc01.1` (and, since M7, `plmob3.1`) formats without warnings (`groff -man -ww -z`) and names every option `plmc01 --help` (`plmob3 --help`) lists |
 | lex, parse | M1 | `--tokens` / `--ast` golden files (4 and 16 programs) |
 | err | M1 | 207 programs that must fail (M6 added `opt_cpu_bad`: `--cpu 6809`, a usage error); the `.err` file's first line is the expected message, with position; an optional first line `/* PLMCARGS: ... */` passes options (relative to the repository root, as in `include_dir`). M4 removed M3's `m4_*` tests, made `int_number` INTERRUPT 5 (SWI) and added `int_reset` (7) for the 6801's numbers, and un-skipped `opt_vectors_nonmain` |
 | rt | M2 | `tests/rt/X.s` + `X.out`: the runtime libraries called from 6801 assembly, assembled by as01 and linked by ld01 at `$0100` (any as01 or ld01 message fails), with `-Cplm ... -lhooks -lplm` if X exports `PLM_MAIN`, otherwise with `tests/rt/harness.s` (sim6801's `harness.inc` as an ld01 module: `TBEGIN`/`TEND`, `JSR CHKA` + `FCB`, `JSR CHKD` + `FDB`, `JMP DONE` exits with the number of failures) and `-lplm -lhooks`; run in `sim6801 --io 0xFF00` and again with `-c 6303` (the same expected output: `RT_TIME`'s cycles are the same on both); stdout then `rc=N`. `muldiv` (22 edge cases, X kept by `RT_MUL16`), `misc` (`RT_COPY` with 0 and wrapping, `RT_PARITY`, `RT_TIME` to the cycle), `hooks` (crtplm + sim hooks through the ABI, the stack balanced at `$FEFE`), `setint` (`PLM_SETINT` for B = 0–7: the vectors `$FFF0`–`$FFFE` read back, SWI's and reset's untouched; then the I/O block's IRQ and NMI); then `runtime/example/hooks.s` must assemble and link in place of `-lhooks`. 9 tests (4 programs on two CPUs, and the template) |
@@ -745,6 +924,8 @@ The tests run programs in sim6801 (https://github.com/retrotinker/sim6801, local
 | fuzz | M3, M4 | `tests/gen/exprgen.c` random expression programs, checked against its independent C model of PL/M-80's typing rules; 200 seeds by default (`N=`). Half of its programs run inside a REENTRANT procedure (M4; M3 ran it with `-n`, which makes the same random draws but keeps everything at the outer level), and in two seeds out of three (by `seed % 3`, outside the random draws) those start with an unused `PAD` array of 236 bytes (the scalars straddle the 255-byte reach of an indexed offset) or 300 (all past it). 10000 seeds passed without the padding and 6000 with it |
 | mc10 | M5 | the MC-10 hooks in `sim6801 --io 0xFF00 --rom 0xE000` against the stand-in ROM (`tests/mc10/fakerom.s`, above), which checks the stack, the RAM vectors and the interrupt mask when the program returns: `tests/mc10/X.plm` with `X.out` (CR newlines, written with `printf '...\r'`; `X.in`, `X.rc`) linked at `$5000` (`hello`: `CLS`, `PUTCH`, LF as CR, `PUTDEC`, lower case; `builtins`; `halt` deep in calls; `input`: `GETCH`, `EXIT(7)`; `interrupt`: IRQ and NMI procedures through `$420C`/`$4212`, the `JMP`s read back, a program ending with interrupts enabled); then every run program with no `PLMCARGS`/`LDARGS`/`SIMARGS` line, no `.in` (GETCH would wait) and no `NOT-MC10:` line (only `intvec`, which writes the vectors at `$FFF0`), its `.out` with LF made CR (33); then `tests/mc10/obj` (two modules at `$6000`, `-A PROG=0x6000`, S9 entry checked). 39 tests |
 | xroar-mc10, xroar-alice | M5 | the tests/mc10 programs with an `X.screen` file (`hello`, `builtins`, `halt`, `input` with `X.keys`, and, only here, `tof`: 20 timer overflows counted by an INTERRUPT 1 procedure, and `time`: `TIME(100)` measured with the free-running counter, 9027 cycles) and tests/mc10/obj (`$6000`), as `.c10` files under XRoar 1.13 (`-machine mc10` / `alice`, `-bas` the ROM from `$MC10_ROM`/`$ALICE_ROM`, by default extracted from MAME's `/usr/share/mame/roms/mc10.zip`/`alice.zip` into `build/tests/roms`; skipped without XRoar or the ROM): `-run X.c10 [-type keys] -trap pc=0xE271 -trap-range 2 -trap-snap X.sna -trap-timeout 0 -timeout 60`. `$E271` is BASIC's command loop (after the reset code; it prints OK): its first trigger is the start-up, the second only when the program has returned to BASIC. `tools/mc10_screen.py` finds the screen in the snapshot 512 bytes before BASIC's RAM vectors (seven `RTI 0 0` and `JMP $EC2E`), which are only there if the hooks put them back; XRoar's snapshot keeps the internal 4K (chunk `RAM0`) and the pack (`RAM1`) apart. 7 tests each, the same `.screen` files for both machines |
+| psion | M7 | the Psion hooks and plmob3 in `sim6801 -c 6303 --io 0xFF00 --rom 0x8000` against the stand-in operating system (`tests/psion/fakeos.s`, above): every program compiled with `--cpu 6303`, linked at 0 and `$0101` with `psion.ld`, made an OB3 file and an OPK image by `plmob3 -m 256` and checked by `ob3tool.py check` (1 test), then run at `$2F01` (1) and, made with `-s 2048`, at `$4A6E` (1): `tests/psion/X.plm` with `X.out` (CR LF newlines, FF for `CLS`; `X.in`, `X.rc`, `PLMOB3ARGS:`): `hello` (`CLS`, `PUTCH`, `PUTDEC`, lower case, `EXIT(42)`), `input` (`GETCH`, CR, `EXIT(7)`), `interrupt` (IRQ1 through BTA_1IQ, the vector read back, DISABLE masking it, OCI's procedure never installed, the end with interrupts disabled), `wait` (`-w`: GET reads a key after the program's), `deep` (`-s 1024 -m 64`: 100 REENTRANT calls, MEMORY filled and checked, STACKPTR in the program's own stack); then every run program with no `PLMCARGS`/`LDARGS`/`SIMARGS` line, no `.in` and no `NOT-PSION:` line (`bitops` and `structs` use page zero at `$40`--`$43`, the system's; `intvec` writes the ROM's vectors), its `.out` with LF made CR LF; then the obj programs (two modules and three). `bigframe`'s frames need more than 1024 bytes of stack (hence `-s 2048`). 117 tests |
+| mame-psionxp | M7 | the tests/psion programs with an `X.screen` file (`hello`, `input` with `X.keys`, `deep`, and, only here, `time`: `TIME(100)` measured with the free-running counter, interrupts disabled, 9027 cycles, as sim6801 counts it for the HD6303), made by `plmob3 -w` (and `PLMOB3ARGS:`) into OPK images, under MAME 0.289 (`mame psionxp -dpak1 X.OPK -autoboot_script tests/psion/psionxp.lua`, ROMs from `$PSION_ROMS`, default `/usr/share/mame/roms`; skipped without MAME or the ROMs): the procedure run from the calculator, the display printed when the program has ended (its GET waiting) and after a key (the calculator showing the exit status). 4 tests |
 | run6303, obj6303, fuzz6303 | M6 | the run (42; a `NOT-6303:` line would leave one out, and since the CPU-neutral `RT_TIME` none has one), obj (2) and fuzz (200 seeds; `N=`) programs compiled with `--cpu 6303` and run in `sim6801 -c 6303 --io 0xFF00`, with the same expected output; a run program's `HD6301-USES:` line lists instructions its code must contain (`bitops`: `XGDX AIM OIM EIM TIM`). 6000 fuzz seeds passed |
 | obj | M4 | programs of several modules (`tests/obj/NAME/`: `main.plm`, the main module, and others), each module compiled and assembled, linked by ld01 with the sim hooks at `$0100`, run in sim6801: `calls` (PUBLIC procedures with BYTE and ADDRESS arguments and results, a PUBLIC REENTRANT one recursing, a call back into the main module, a non-main module using hooks, MOVE, `*`, `/`, INITIAL and DATA) and `chain` (three modules, an exit status set in another module) |
 
@@ -757,7 +938,7 @@ The tests run programs in sim6801 (https://github.com/retrotinker/sim6801, local
 | M4 | Procedures, REENTRANT frames (on the stack, `TSX` + depth, no frame pointer; frames past 255 bytes), programs of several modules, INTERRUPT procedures numbered by the 6801's vector table (sema, `RT_INTn` saving the flags and RT_COPY's words, `PLM_SETINT` in the sim hooks), `--vectors` with an ld01 script `runtime/vectors.ld` (installed); the obj suite in `make test`, the run suite's M4 tests, the fuzz suite's REENTRANT half; version 0.4.0 | run suite (41 tests), obj (2), err (206), fuzz (200 seeds in `make test`; 10000 checked, 6000 with padded frames); `make test` with zero warnings (gcc and clang); `make rpm` and rpmlint | done |
 | M5 | MC-10 (16K RAM pack) and Alice targets: `runtime/mc10` (one library for both, on the ROMs' `POLCAT`, `CHROUT`, screen clear and RAM vectors; BASIC's stack; back to BASIC; `CLS`), load address `$5000`, `.c10` cassette files via objcopy01, the mc10 suite with a stand-in ROM in sim6801, the xroar-mc10 and xroar-alice suites on the real ROMs, `tools/mc10_screen.py`, contrib's `TARGET=mc10`; version 0.5.0 | mc10 (39 tests), xroar-mc10 and xroar-alice (7 each, on MAME's ROMs here; skipped in CI); `make test` with zero warnings (gcc and clang); `make rpm` and rpmlint | done |
 | M6 | `--cpu 6303` (6301, 6303; 6801, 6803 the default): HD6301 code with as01's `CPU 6301` directive, `XGDX` for D/X moves, `AIM`/`OIM`/`EIM` for a variable ANDed, ORed or XORed with a constant, `TIM` for IF/WHILE bit tests; the runtime stays MC6801 code; the run6303, obj6303 and fuzz6303 suites in `sim6801 -c 6303`, a check that default output has no HD6301 instruction; version 0.6.0 | run6303 (41), obj6303 (2), fuzz6303 (200 in `make test`; 6000 checked), the default output of every run, obj, mc10 and fuzz program unchanged; `make test` with zero warnings; `make rpm` and rpmlint | done |
-| M7 | Psion Organiser II target | | |
+| M7 | Psion Organiser II XP target: `runtime/psion` (the operating system's DP$EMIT and KB$GETK, `CLS`, the RAM vectors of the free interrupts, the system's stack, a return to OPL with the exit status), `psion.ld`, plmob3 (OB3 files with a self-relocating QCO_RUN_ASSEM stub, OPK images; `-m`, `-s`, `-w`; man page, installed, in the RPM), the psion suite with a stand-in operating system and OPL in sim6801 and an independent OB3/OPK checker, the mame-psionxp suite on the real ROM, contrib's `TARGET=psion`; version 0.7.0 | psion (117 tests), mame-psionxp (4, on MAME's ROMs here; skipped in CI), man (2); `make test` with zero warnings (gcc); `make rpm` and rpmlint | done |
 | M8 | Epson HX-20 target | | |
 | later | Codegen "B": a temporary pool | the suites, and code size | |
 
@@ -769,12 +950,13 @@ in plm09's DESIGN.md and in the git history up to the fork.
 - **Language:** PUBLIC and EXTERNAL variables, and `:=`, are not supported. Arrays are one-dimensional and can't be parameters.
 - **Interrupts in sim6801:** only IRQ and NMI can be raised; the on-chip SCI and timer interrupts (0–3) are tested by their vectors and by running their entries through IRQ's vector. The HD6301's extra vectors (TRAP at `$FFEE`; the HD6301X/Y's IRQ2 and others below `$FFF0`) have no INTERRUPT number.
 - **MC-10 and Alice:** no hooks for the 4K machines without the RAM pack, or for the Alice 32 and Alice 90 (another ROM, with its RAM vectors at `$3200` and an EF9345 display; MAME's `alice32.zip`, `alice90.zip`) or the MCX-128 expansion's BASIC (`alice_mcx128.zip`, vectors at `$0100`). The clock (0.894886 MHz) is assumed for both machines. `GETCH` has no cursor. Programs with input files can't run in the mc10 suite unless they stop before the input ends (the fake `POLCAT` returns "no key" there, and `GETCH` waits). The xroar suites can't type a `CLEAR` before the program (`-run` types its own line first).
+- **Psion Organiser II:** the XP only (CM, LA, LZ and POS models untested; see TODO). Loading through the Comms Link (`XTRECV:` with type 3) follows its manual but couldn't be tried here (no Comms Link emulation); the procedures were loaded from datapak images under MAME. The program runs on the system's stack by default (about 200 bytes); overflowing it, or a program that never ends (ON/CLEAR isn't checked meanwhile), needs the battery taken out. `TIME` is lengthened by the keyboard interrupt. The interrupts left to programs (SIO, TOI, ICI, IRQ1) were tested only in sim6801. No hooks for the Organiser's serial port, buzzer, clock or files.
 - **REENTRANT frame layout** keeps declaration order (for aliases), so scalars declared after a big array are reached the long way; `may_copy()` counts any EXTERNAL call (hooks included) as a possible MOVE.
 - **STACKPTR** is the 6801's S (one below the last byte pushed), as `STS`/`LDS` see it; M2's notes had considered S + 1 (the 6809's meaning), but M3 took S itself, so that reading and setting it agree with `STS`/`LDS` (and with `RT_MAINS`). Differences of two readings, which is what programs measure, are the same either way.
 - **Size:** M3 made no attempt at optimization beyond plm09's (simple operands used directly, constant offsets folded, `ABX`/`MUL` for BYTE subscripts). Commutative operators still push their right operand when only the left one is simple (`TOTAL + I` pushes I), and uninitialized variables are stored in the image as zeros (`.DATA`); code generation "B" and ROM-based targets will want both looked at (the MC-10's cassette files carry those zeros too).
 
 ## Verification (end-to-end)
-- `make && make test` builds plmc01 without warnings and the runtime, and runs the rt, man, lex, parse, err, run, obj, mc10, xroar-mc10, xroar-alice, fuzz, run6303, obj6303 and fuzz6303 suites (the xroar ones need XRoar and the ROMs).
+- `make && make test` builds plmc01 and plmob3 without warnings and the runtime, and runs the rt, man, lex, parse, err, run, obj, mc10, xroar-mc10, xroar-alice, psion, mame-psionxp, fuzz, run6303, obj6303 and fuzz6303 suites (the xroar ones need XRoar and the ROMs, mame-psionxp MAME and the Psion's ROMs).
 - `make rpm`, then `rpmlint -r plm01.rpmlintrc` on the RPMs and the spec: 0 errors, 0 warnings.
 - `make docs` rebuilds the manual.
 
@@ -783,6 +965,6 @@ Every changed or added feature updates the matching files in `docs/`, in the sam
 - `plmc01.md` for the compiler, language, hooks or code generation
 - this file for architecture, layout, test suites or milestones
 - `README.md` when anything users see changes
-- `man/plmc01.1` when plmc01's options, exit statuses or usage change
+- `man/plmc01.1` when plmc01's options, exit statuses or usage change (`man/plmob3.1` for plmob3's)
 
 Then rebuild the PDF with `make docs`.

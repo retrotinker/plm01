@@ -23,15 +23,17 @@ compiles a PL/M-80 program, or one module of a program, for the
 Motorola MC6801/6803 and Hitachi HD6301/6303.
 plm01 is a fork of plm09, a PL/M-80 compiler for the 6809, and is in
 development.
-This page describes version 0.6.1, the end of milestone M6: the output is
+This page describes version 0.7.0, the end of milestone M7: the output is
 MC6801 assembly language for mc6801-tools' as01 (or, with
 .BR "\-\-cpu 6303" ,
 code for the HD6301/6303 that uses its own instructions too), an object
 module that ld01 links with the runtime library and the hooks (see
 .BR FILES )
-for sim6801, or for the Tandy MC-10 (with the 16K RAM pack) and the Matra
-& Hachette Alice.
-The Psion Organiser II and the Epson HX-20 come in later milestones.
+for sim6801, for the Tandy MC-10 (with the 16K RAM pack) and the Matra
+& Hachette Alice, or for the Psion Organiser II XP, whose programs
+.BR plmob3 (1)
+makes OPL procedures of.
+The Epson HX-20 comes in a later milestone.
 .PP
 INTERRUPT
 .I n
@@ -179,6 +181,16 @@ BASIC), linked by
 .B \-lhooks
 from that directory; link at $5000.
 .TP
+.I runtime/psion/libhooks.a
+the hooks for the Psion Organiser II XP (the operating system's display
+and keyboard services, interrupts through its RAM vectors, a return to
+the OPL procedure), linked by
+.B \-lhooks
+from that directory, with the ld01 script
+.IR runtime/psion/psion.ld ,
+at 0 and at $0101, for
+.BR plmob3 (1).
+.TP
 .I runtime/example/hooks.s
 a template of hooks for real hardware, on the 6801's serial interface.
 .TP
@@ -219,6 +231,19 @@ CLOADM and start with EXEC:
 .EX
 ld01 \-T0x5000 \-Lruntime \-Lruntime/mc10 \-o prog.aout \-Cplm prog.o \-lhooks \-lplm
 objcopy01 \-O c10 \-n PROG prog.aout prog.c10
+.EE
+.RE
+.PP
+The same program, compiled for the HD6303X, as an OPL procedure for a
+Psion Organiser II XP (an OB3 file, which the Comms Link loads):
+.PP
+.RS
+.EX
+plmc01 \-\-cpu 6303 \-o prog.s prog.plm
+as01 \-o prog.o prog.s
+ld01 \-T0 \-Sruntime/psion/psion.ld \-Lruntime \-Lruntime/psion \-o prog.lo \-Cplm prog.o \-lhooks \-lplm
+ld01 \-T0x0101 \-Sruntime/psion/psion.ld \-Lruntime \-Lruntime/psion \-o prog.hi \-Cplm prog.o \-lhooks \-lplm
+plmob3 \-w \-o PROG.OB3 prog.lo prog.hi
 .EE
 .RE
 .PP
@@ -271,6 +296,7 @@ in the plm01 source tree (in the plm01-doc package,
 describes the language, the diagnostics, the runtime and hooks, and the
 generated code in detail.
 .PP
+.BR plmob3 (1),
 .BR as01 (1),
 .BR ld01 (1),
 .BR objcopy01 (1),

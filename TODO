@@ -1,8 +1,5 @@
 plm01: the milestones still to do (docs/DESIGN.md has the table)
 
-- M7: Psion Organiser II target (an HD6303: compile with --cpu 6303)
-  (https://www.jaapsch.net/psion/pdffiles/shaw_using.pdf)
-  (https://www.jaapsch.net/psion/manxp.htm)
 - M8: Epson HX-20 target
   (https://files.support.epson.com/pdf/hx20__/hx20__u1.pdf)
   (https://www.cryptomuseum.com/pc/epson/hx20/files/HX20_tech.pdf)
@@ -31,5 +28,32 @@ plm01: the milestones still to do (docs/DESIGN.md has the table)
   Alice 32/90 (another ROM: RAM vectors at $3200, EF9345 display) and
   the MCX-128's BASIC; a GETCH cursor; checking the Alice's clock (taken
   as the MC-10's 0.894886 MHz) on hardware
+- Psion Organiser II (M7 left these; M7 is the XP only):
+  - the CM (8K RAM, $2000-$3FFF, processor stack at $3F00) and the LA
+    (32K, $0400-$7FFF, with the low RAM area the system's allocator
+    joins to the rest) have the same operating system interface: the
+    same OPK (contrib/hello, plmob3 -w) ran under MAME's psioncm and
+    psionla from the calculator, but nothing more was tried; the
+    memory limits differ with the RAM (8K and 32K against the XP's
+    16K)
+  - the LZ/LZ64 (MAME's psionlz, whose ROM isn't here): a 4-line, 20-
+    character display, its own system variables beyond the CM/XP ones,
+    and procedures that start with the "stop sign" (59 B2) run in its
+    4-line mode, others in a 2-line compatibility mode; plmob3 would
+    need an option for the stop sign, and the hooks the LZ's display
+    services; the POS models (POS 200's numeric keyboard, its BOOT
+    procedure) also untried
+  - loading through the Comms Link (XTRECV: with type 3, or the Comms
+    Link II's file transfer) follows its manual but wasn't tried (no
+    emulation of it); the procedures were tried from datapak images
+  - a GETCH that doesn't wait (KB$TEST), the buzzer (BZ$BELL, BZ$TONE),
+    the clock (TM$TGET), the files (FL$...), the serial port: hooks
+    that programs might want
+  - the program runs on the system's stack by default (about 200
+    bytes); a default plmob3 -s (say 256) would trade 256 bytes of RAM
+    for safety against a TRAP (which needs the battery taken out)
+  - INTERRUPT 0, 1, 3 and 4 (SIO, TOI, ICI, IRQ1) through the RAM
+    vectors were tested only in sim6801; the XP's own IRQ2, CMI and
+    TRAP vectors have no INTERRUPT number
 - when the maintainer asks: a GitHub repository (retrotinker/plm01), the
   first tag and release
