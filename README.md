@@ -4,18 +4,21 @@
 Hitachi HD6301/6303. plm01 is a fork of
 [plm09](https://github.com/retrotinker/plm09), a PL/M-80 compiler for the
 6809, made from plm09 0.7.0-3 (commit `c0b93fad8905`), and it is **in
-development**: version 0.2.0 is milestone M2, the runtime.
+development**: version 0.3.0 is milestone M3, expressions and statements.
 
 - **Done:** the front end, carried over from plm09: lexer (with
   `$INCLUDE`), parser (with LITERALLY substitution) and semantic checks.
   plmc01 accepts the whole language described below and reports every
-  error; `--tokens` and `--ast` show how a program was read. And the
-  runtime for the 6801: start-up code, runtime routines (16-bit multiply
-  and divide, copy, TIME's delay, PARITY) and hooks for the sim6801
-  simulator, built by `make` and tested in sim6801.
-- **Not yet:** the code generator is still plm09's, so plmc01 writes 6809
-  assembly (for bcc09's as09), which no 6801 runs. The 6801 code generator
-  and more targets come next.
+  error; `--tokens` and `--ast` show how a program was read. The runtime
+  for the 6801: start-up code, runtime routines (16-bit multiply and
+  divide, copy, TIME's delay, PARITY) and hooks for the sim6801 simulator.
+  And the 6801 code generator: plmc01 writes MC6801 assembly for as01 for
+  every expression and statement, and for ordinary, EXTERNAL and PUBLIC
+  procedures; the test programs run in sim6801.
+- **Not yet:** REENTRANT and INTERRUPT procedures and `--vectors` (plmc01
+  says `... not supported yet (milestone M4)`), the test suite for
+  programs of several modules (they link and run already), and more
+  targets.
 
 Programs are assembled and linked with
 [mc6801-tools](https://github.com/retrotinker/mc6801-tools) (as01, ld01,
@@ -33,7 +36,7 @@ The Fedora RPM puts it in the noarch subpackage plm01-doc
 |---|---|
 | M1 (done) | the skeleton: the fork, renamed plmc01/plm01; the 6809-only parts removed; build, tests, CI, RPM and documentation for plm01 |
 | M2 (done) | the runtime (start-up code, 16-bit multiply and divide, copy, TIME, PARITY) rewritten for the 6801, the sim6801 hooks, and the `rt` suite on sim6801 |
-| M3 | expressions and statements on the 6801 (code generation "A": the hardware stack, with its depth tracked at compile time and data reached through `TSX`), then the `run` (without REENTRANT) and `fuzz` suites |
+| M3 (done) | expressions and statements on the 6801 (code generation "A": the hardware stack, with its depth tracked at compile time and data reached through `TSX`), and the `run` (without REENTRANT) and `fuzz` suites |
 | M4 | procedures, REENTRANT frames, programs of several modules (`obj` suite), INTERRUPT procedures with the 6801's vector table and `--vectors` |
 | M5 | the TRS-80 MC-10 (with the 16K RAM pack) and the Matra Alice: ROM vectors, `.c10` cassette files written by objcopy01, a stand-in ROM in sim6801, screen tests under XRoar |
 | M6 | a 6303 code generation option (`XGDX` and the HD6301's other instructions) |
@@ -48,8 +51,8 @@ Searle SBC targets with their test suites and tools (6809 machines); and
 the suites that need them (coco, xroar, os9, nitros9, flex, dragonflex,
 simon6809, kswichit, searle6809). The sim and example hooks were
 rewritten for the 6801 in M2 (the example now on the 6801's own serial
-interface); plm09's ld09 script `vectors.ld` stays in the runtime
-directory, unused, until M4 redoes it.
+interface), and the code generator in M3; plm09's ld09 script
+`vectors.ld` stays in the runtime directory, unused, until M4 redoes it.
 
 ## Building
 
@@ -60,7 +63,7 @@ given as `AS01=`, `AR01=`, `LD01=`, `OBJCOPY01=` and `SIM6801=`.
 
 ```
 make            # build/plmc01 and the runtime libraries (in place)
-make test       # the rt, man, lex, parse and err suites
+make test       # the rt, man, lex, parse, err, run and fuzz suites
 make install    # copy plmc01 to BINDIR (default /usr/local/bin), its man
                 # page to MANDIR/man1 (default /usr/local/share/man) and
                 # the runtime to DATADIR/plm01/runtime (default
@@ -70,7 +73,7 @@ make install    # copy plmc01 to BINDIR (default /usr/local/bin), its man
 `make install BINDIR=~/bin` installs elsewhere; `PREFIX` (BINDIR is
 `$(PREFIX)/bin`, MANDIR `$(PREFIX)/share/man`, DATADIR `$(PREFIX)/share`)
 and `DESTDIR` (for staged installs) work as usual. `plmc01 --version`
-prints its version (0.2.0), and `man plmc01` gives a summary of its
+prints its version (0.3.0), and `man plmc01` gives a summary of its
 options.
 
 **Fedora RPM:** `make rpm` builds `plm01.spec` into `build/rpm` from the
@@ -99,14 +102,29 @@ CALL PUTCH('!');
 END HELLO;
 ```
 
+<!-- installed-paths
 ```
-build/plmc01 --ast hello.plm        # check it and print the syntax tree
-build/plmc01 -o hello.s hello.plm   # until M3: plm09's 6809 assembly
+plmc01 -o hello.s hello.plm         # 6801 assembly for as01
+as01 -o hello.o hello.s             # an object for ld01
+ld01 -T0x0100 -L@RUNTIME@ -L@RUNTIME@/sim -o hello.aout -Cplm hello.o -lhooks -lplm
+objcopy01 -O srec hello.aout hello.s19
+sim6801 --io 0xFF00 hello.s19       # prints 1 4 9 16 25 and !
 ```
+-->
+<!-- source-paths -->
+```
+build/plmc01 -o hello.s hello.plm   # 6801 assembly for as01
+as01 -o hello.o hello.s             # an object for ld01
+ld01 -T0x0100 -Lruntime -Lruntime/sim -o hello.aout -Cplm hello.o -lhooks -lplm
+objcopy01 -O srec hello.aout hello.s19
+sim6801 --io 0xFF00 hello.s19       # prints 1 4 9 16 25 and !
+```
+`make run F=hello.plm` does the same in the source tree.
+<!-- /source-paths -->
 
-Compiling, linking and running programs on a 6801 (`make run F=hello.plm`,
-and `contrib/`'s examples, which expect an installed runtime) come back
-with M3.
+`contrib/` has examples with Makefiles for an installed plm01 (`make -C
+contrib`, `make -C contrib/obj` for a program of two modules). `plmc01
+--ast hello.plm` shows how a program was read.
 
 ### The runtime
 
@@ -115,10 +133,10 @@ The runtime is in `runtime/`: `crtplm.o` (start-up code, linked first by
 `RT_PARITY`; ld01 links only those a program uses) and the hooks:
 `runtime/sim/libhooks.a` for `sim6801 --io 0xFF00` (`PUTCH`, `PUTDEC`,
 `GETCH`, `EXIT`, interrupt vectors in RAM), and `runtime/example/hooks.s`,
-a template for real hardware on the 6801's serial interface. Until M3 they
-can be linked only with main modules written in 6801 assembly, which
-export `PLM_MAIN` and call the hooks with plm09's convention (each
-argument pushed as a word, the last one also in D):
+a template for real hardware on the 6801's serial interface. Compiled
+programs call the hooks with plm09's convention (each argument pushed as a
+word, the last one also in D), and so can modules written in 6801
+assembly, which may even be the main program (exporting `PLM_MAIN`):
 
 <!-- installed-paths
 ```
@@ -145,9 +163,9 @@ interfaces, the hook ABI on the 6801 and how to write hooks for a board.
 
 | Option | Meaning |
 |---|---|
-| `-o FILE` | output file (default: stdout); until M3, plm09's 6809 assembly for as09 |
+| `-o FILE` | output file (default: stdout): MC6801 assembly for as01, an object module for ld01 |
 | `-I DIR` | also look for `$INCLUDE` files in DIR (after the including file's directory) |
-| `--vectors` | also emit the vector table at `$FFF0`: the reset vector and the vectors of INTERRUPT procedures (still the 6809's; the 6801's from M4) |
+| `--vectors` | also emit the vector table at `$FFF0`: the reset vector and the vectors of INTERRUPT procedures (not yet: rejected until M4) |
 | `--tokens` | print the tokens and stop |
 | `--ast` | print the syntax tree and stop |
 
@@ -221,7 +239,8 @@ The source is case-insensitive. `$` is ignored inside names and numbers
 - **Procedures:**
   - `P: PROCEDURE (A, B) [BYTE|ADDRESS] [EXTERNAL|PUBLIC] [REENTRANT] [INTERRUPT n]; ... END P;`
   - `PUBLIC` (at a module's outer level) makes the procedure callable from other modules, which declare it `EXTERNAL`, and from assembly code, by its own name with the EXTERNAL calling convention.
-  - `INTERRUPT n`: the procedure runs when interrupt n occurs and returns with `RTI`; it must acknowledge the device itself. `ENABLE;` and `DISABLE;` unmask and mask interrupts. Until M4 the numbers are still plm09's 6809 ones (0 IRQ, 1 FIRQ, 2 NMI); M4 redefines them for the 6801's interrupts and vector table.
+  - `INTERRUPT n`: the procedure runs when interrupt n occurs and returns with `RTI`; it must acknowledge the device itself. `ENABLE;` and `DISABLE;` unmask and mask interrupts (`CLI`, `SEI`). Until M4 the numbers are checked as plm09's 6809 ones (0 IRQ, 1 FIRQ, 2 NMI) and the procedures are then rejected; M4 redefines them for the 6801's interrupts and vector table.
+  - `REENTRANT` procedures are checked, then rejected until M4 lays out their frames on the 6801's stack.
   - Each parameter must be declared in the procedure body.
   - Procedures may be nested, and a nested procedure can see the variables of the procedures around it.
   - A typed procedure with no parameters is called just by naming it in an expression.
@@ -268,14 +287,15 @@ linked together. The **main module** is the one with statements; the
 others hold declarations and procedures. Modules call each other's
 `PUBLIC` procedures through `EXTERNAL` declarations. Only the main module
 may have INTERRUPT procedures, `--vectors` or `INITIAL ... AT` a fixed
-address, and the PLUS/CARRY flags are kept per module. The front end checks
-these rules now; linking such programs with ld01 comes with M4.
+address, and the PLUS/CARRY flags are kept per module. Each module is an
+object, and ld01 links them all with the runtime and the hooks
+(`contrib/obj` is an example); their test suite (`obj`) comes with M4.
 
 ## Tests
 
-`make test` runs the suites that can pass at M2 (each also has its own
-target, such as `make err-test`); `rt` needs mc6801-tools and sim6801, the
-others only plmc01, python3 and groff:
+`make test` runs every suite but `obj` (each also has its own target, such
+as `make err-test`); `rt`, `run` and `fuzz` need mc6801-tools and sim6801,
+the others only plmc01, python3 and groff:
 
 | Suite | What it checks |
 |---|---|
@@ -283,9 +303,11 @@ others only plmc01, python3 and groff:
 | `man` | the plmc01 man page formats without groff warnings and names every `--help` option |
 | `lex`, `parse` | `--tokens` and `--ast` output against golden files |
 | `err` | each program must fail to compile with the expected message |
+| `run` | complete programs compiled, assembled, linked and run in sim6801, with their output and exit status compared; the ones that need M4 (REENTRANT, INTERRUPT, `--vectors`) are skipped with their reason |
+| `fuzz` | 200 random expression programs (`N=` for more) checked against an independent C model of PL/M-80's rules; until M4 without REENTRANT procedures |
 
-plm09's `run` and `fuzz` (M3) and `obj` (M4) suites are kept with their
-test files; until those milestones `tests/run_tests.sh` reports them as not
-yet available, and `make test` doesn't run them. CI (GitHub Actions) runs
+Any as01 or ld01 warning fails a test. The `obj` suite (programs of
+several modules) comes with M4; until then `tests/run_tests.sh` reports it
+as not yet available. CI (GitHub Actions) runs
 `make test` with gcc and clang in Fedora 44, with mc6801-tools and sim6801
 built from their masters.
