@@ -4,8 +4,8 @@
 Hitachi HD6301/6303. plm01 is a fork of
 [plm09](https://github.com/retrotinker/plm09), a PL/M-80 compiler for the
 6809, made from plm09 0.7.0-3 (commit `c0b93fad8905`), and it is **in
-development**: version 0.4.0 is milestone M4, procedures, interrupts and
-modules.
+development**: version 0.5.0 is milestone M5, the MC-10 and Alice
+targets.
 
 - **Done:** the front end, carried over from plm09: lexer (with
   `$INCLUDE`), parser (with LITERALLY substitution) and semantic checks.
@@ -18,9 +18,11 @@ modules.
   procedures, REENTRANT procedures (frames on the 6801's stack), INTERRUPT
   procedures on the 6801's interrupts and vectors, `--vectors` (with an
   ld01 script that places the vector table) and programs of several
-  modules; the test programs run in sim6801.
-- **Not yet:** targets beyond the simulator (the MC-10 and Alice come
-  next).
+  modules; the test programs run in sim6801. The first machines: the
+  Tandy MC-10 with its 16K RAM pack and the Matra & Hachette Alice, under
+  Micro Color BASIC, with cassette files written by objcopy01.
+- **Not yet:** the HD6303's own instructions, the Psion Organiser II and
+  the Epson HX-20.
 
 Programs are assembled and linked with
 [mc6801-tools](https://github.com/retrotinker/mc6801-tools) (as01, ld01,
@@ -40,7 +42,7 @@ The Fedora RPM puts it in the noarch subpackage plm01-doc
 | M2 (done) | the runtime (start-up code, 16-bit multiply and divide, copy, TIME, PARITY) rewritten for the 6801, the sim6801 hooks, and the `rt` suite on sim6801 |
 | M3 (done) | expressions and statements on the 6801 (code generation "A": the hardware stack, with its depth tracked at compile time and data reached through `TSX`), and the `run` (without REENTRANT) and `fuzz` suites |
 | M4 (done) | procedures, REENTRANT frames, programs of several modules (`obj` suite), INTERRUPT procedures with the 6801's vector table and `--vectors` |
-| M5 | the TRS-80 MC-10 (with the 16K RAM pack) and the Matra Alice: ROM vectors, `.c10` cassette files written by objcopy01, a stand-in ROM in sim6801, screen tests under XRoar |
+| M5 (done) | the TRS-80 MC-10 (with the 16K RAM pack) and the Matra Alice: hooks on the ROM's routines and RAM vectors, `.c10` cassette files written by objcopy01, a stand-in ROM in sim6801, screen tests under XRoar |
 | M6 | a 6303 code generation option (`XGDX` and the HD6301's other instructions) |
 | M7 | the Psion Organiser II |
 | M8 | the Epson HX-20 |
@@ -60,12 +62,15 @@ interface), the code generator in M3, and plm09's ld09 script
 
 Requires gcc (or clang), make, and mc6801-tools 2.3.0 or later (as01 and
 ar01 build the runtime libraries); `make test` also needs ld01, objcopy01,
-sim6801 1.0.0 or later, python3 and groff. The tools are found on PATH, or
-given as `AS01=`, `AR01=`, `LD01=`, `OBJCOPY01=` and `SIM6801=`.
+sim6801 1.0.0 or later, python3 and groff (and, for the `xroar-mc10` and
+`xroar-alice` suites, which otherwise skip themselves, XRoar and the
+machines' ROMs). The tools are found on PATH, or given as `AS01=`,
+`AR01=`, `LD01=`, `OBJCOPY01=` and `SIM6801=`.
 
 ```
 make            # build/plmc01 and the runtime libraries (in place)
-make test       # the rt, man, lex, parse, err, run and fuzz suites
+make test       # every suite: rt, man, lex, parse, err, run, obj, mc10,
+                # xroar-mc10, xroar-alice and fuzz
 make install    # copy plmc01 to BINDIR (default /usr/local/bin), its man
                 # page to MANDIR/man1 (default /usr/local/share/man) and
                 # the runtime to DATADIR/plm01/runtime (default
@@ -75,12 +80,13 @@ make install    # copy plmc01 to BINDIR (default /usr/local/bin), its man
 `make install BINDIR=~/bin` installs elsewhere; `PREFIX` (BINDIR is
 `$(PREFIX)/bin`, MANDIR `$(PREFIX)/share/man`, DATADIR `$(PREFIX)/share`)
 and `DESTDIR` (for staged installs) work as usual. `plmc01 --version`
-prints its version (0.4.0), and `man plmc01` gives a summary of its
+prints its version (0.5.0), and `man plmc01` gives a summary of its
 options.
 
 **Fedora RPM:** `make rpm` builds `plm01.spec` into `build/rpm` from the
 release tag `v$(VERSION)` (HEAD while the version isn't tagged yet, and
-never uncommitted changes), running `make test`; `make srpm` makes just the
+never uncommitted changes), running the suites that need nothing beyond
+mc6801-tools, sim6801, python3 and groff; `make srpm` makes just the
 source RPM (for `mock`). It installs plmc01 in `/usr/bin`, its man page,
 and the runtime in `/usr/share/plm01/runtime`, and its documentation is
 patched to use that directory in its commands.
@@ -125,8 +131,40 @@ sim6801 --io 0xFF00 hello.s19       # prints 1 4 9 16 25 and !
 <!-- /source-paths -->
 
 `contrib/` has examples with Makefiles for an installed plm01 (`make -C
-contrib`, `make -C contrib/obj` for a program of two modules). `plmc01
---ast hello.plm` shows how a program was read.
+contrib`, `make -C contrib TARGET=mc10` for MC-10 cassette files, `make -C
+contrib/obj` for a program of two modules). `plmc01 --ast hello.plm` shows
+how a program was read.
+
+### The MC-10 and the Alice
+
+The same program runs on a Tandy MC-10 with the 16K RAM pack, or a Matra
+& Hachette Alice, linked at `$5000` with the `mc10` hooks and written as
+a cassette file:
+
+<!-- installed-paths
+```
+plmc01 -o hello.s hello.plm
+as01 -o hello.o hello.s
+ld01 -T0x5000 -L@RUNTIME@ -L@RUNTIME@/mc10 -o hello.aout -Cplm hello.o -lhooks -lplm
+objcopy01 -O c10 -n HELLO hello.aout hello.c10    # -O wav: audio for a real machine
+```
+-->
+<!-- source-paths -->
+```
+build/plmc01 -o hello.s hello.plm
+as01 -o hello.o hello.s
+ld01 -T0x5000 -Lruntime -Lruntime/mc10 -o hello.aout -Cplm hello.o -lhooks -lplm
+objcopy01 -O c10 -n HELLO hello.aout hello.c10    # -O wav: audio for a real machine
+```
+<!-- /source-paths -->
+
+then `CLEAR 100,20480`, `CLOADM` and `EXEC` in BASIC (or `xroar -machine
+mc10 -run hello.c10`, or `-machine alice`). Output goes through the ROM to
+the screen (LF is sent as CR, the MC-10's newline), `GETCH` reads the
+keyboard, `CLS` clears the screen, INTERRUPT procedures (the 6803's timer
+interrupts, say) go through BASIC's RAM vectors, and the program returns
+to BASIC when it ends. The manual's chapter "Running on an MC-10 or
+Alice" has the details.
 
 ### The runtime
 
@@ -134,7 +172,9 @@ The runtime is in `runtime/`: `crtplm.o` (start-up code, linked first by
 `ld01 -Cplm`), `libplm.a` (`RT_MUL16`, `RT_DIV16`, `RT_COPY`, `RT_TIME`,
 `RT_PARITY`; ld01 links only those a program uses) and the hooks:
 `runtime/sim/libhooks.a` for `sim6801 --io 0xFF00` (`PUTCH`, `PUTDEC`,
-`GETCH`, `EXIT`, interrupt vectors in RAM), and `runtime/example/hooks.s`,
+`GETCH`, `EXIT`, interrupt vectors in RAM), `runtime/mc10/libhooks.a` for
+the MC-10 and the Alice (the same, plus `CLS`, through the ROM), and
+`runtime/example/hooks.s`,
 a template for real hardware on the 6801's serial interface. Compiled
 programs call the hooks with plm09's convention (each argument pushed as a
 word, the last one also in D), and so can modules written in 6801
@@ -296,8 +336,10 @@ object, and ld01 links them all with the runtime and the hooks
 ## Tests
 
 `make test` runs every suite (each also has its own target, such as
-`make err-test`); `rt`, `run`, `obj` and `fuzz` need mc6801-tools and sim6801,
-the others only plmc01, python3 and groff:
+`make err-test`); `rt`, `run`, `obj`, `mc10` and `fuzz` need mc6801-tools
+and sim6801, `xroar-mc10` and `xroar-alice` also XRoar and the ROMs
+(`$MC10_ROM`, `$ALICE_ROM`, by default MAME's zips; they skip themselves
+without), the others only plmc01, python3 and groff:
 
 | Suite | What it checks |
 |---|---|
@@ -307,6 +349,8 @@ the others only plmc01, python3 and groff:
 | `err` | each program must fail to compile with the expected message |
 | `run` | complete programs compiled, assembled, linked and run in sim6801, with their output and exit status compared (REENTRANT and INTERRUPT procedures, `--vectors` included) |
 | `obj` | programs of several modules, linked together and run in sim6801 |
+| `mc10` | the MC-10 hooks in sim6801 against a stand-in for the ROM, which checks how the program returns to BASIC: target programs and the `run` programs |
+| `xroar-mc10`, `xroar-alice` | the MC-10 programs as cassette files on emulated machines with the real ROMs (XRoar), their screens compared |
 | `fuzz` | 200 random expression programs (`N=` for more) checked against an independent C model of PL/M-80's rules, half of them inside a REENTRANT procedure |
 
 Any as01 or ld01 warning fails a test. CI (GitHub Actions) runs

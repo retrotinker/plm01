@@ -21,12 +21,13 @@ compiles a PL/M-80 program, or one module of a program, for the
 Motorola MC6801/6803 and Hitachi HD6301/6303.
 plm01 is a fork of plm09, a PL/M-80 compiler for the 6809, and is in
 development.
-This page describes version 0.4.0, the end of milestone M4: the output is
+This page describes version 0.5.0, the end of milestone M5: the output is
 MC6801 assembly language for mc6801-tools' as01, an object module that
 ld01 links with the runtime library and the hooks (see
-.BR FILES ).
-The targets (the MC-10 and Alice, the Psion Organiser II and the Epson
-HX-20) come in later milestones.
+.BR FILES )
+for sim6801, or for the Tandy MC-10 (with the 16K RAM pack) and the Matra
+& Hachette Alice.
+The Psion Organiser II and the Epson HX-20 come in later milestones.
 .PP
 INTERRUPT
 .I n
@@ -138,6 +139,13 @@ the hooks for
 .B \-lhooks
 from that directory.
 .TP
+.I runtime/mc10/libhooks.a
+the hooks for the MC-10 and the Alice under Micro Color BASIC (the ROM's
+character I/O, CLS, interrupts through BASIC's RAM vectors, a return to
+BASIC), linked by
+.B \-lhooks
+from that directory; link at $5000.
+.TP
 .I runtime/example/hooks.s
 a template of hooks for real hardware, on the 6801's serial interface.
 .TP
@@ -166,6 +174,16 @@ as01 \-o prog.o prog.s
 ld01 \-T0x0100 \-Lruntime \-Lruntime/sim \-o prog.aout \-Cplm prog.o \-lhooks \-lplm
 objcopy01 \-O srec prog.aout prog.s19
 sim6801 \-\-io 0xFF00 prog.s19
+.EE
+.RE
+.PP
+The same program as a cassette file for an MC-10 or Alice, to load with
+CLOADM and start with EXEC:
+.PP
+.RS
+.EX
+ld01 \-T0x5000 \-Lruntime \-Lruntime/mc10 \-o prog.aout \-Cplm prog.o \-lhooks \-lplm
+objcopy01 \-O c10 \-n PROG prog.aout prog.c10
 .EE
 .RE
 .PP

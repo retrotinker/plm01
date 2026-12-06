@@ -1,8 +1,5 @@
 plm01: the milestones still to do (docs/DESIGN.md has the table)
 
-- M5: MC-10 (with the 16K RAM pack) and Alice targets: ROM vectors,
-  .c10 cassette files via objcopy01, a stand-in ROM in sim6801, screen
-  tests under XRoar
 - M6: a 6303 code generation option (XGDX, AIM/OIM/EIM/TIM)
   - RT_TIME's loop takes 4 * RT_TIMEK + 8 cycles on the HD6303 (6K + 10
     on the 6801): another RT_TIMEK formula, or a 6303 RT_TIME
@@ -23,6 +20,11 @@ plm01: the milestones still to do (docs/DESIGN.md has the table)
   - M3 leaves size alone beyond plm09's shortcuts: e.g. a commutative
     operator still pushes a simple left operand's partner (TOTAL + I
     pushes I); uninitialized variables are zeros in the image (.DATA),
-    which the ROM targets (M5) may want in .BSS instead
+    which ROM-based targets may want in .BSS instead (the MC-10's
+    cassette files carry them too)
+- MC-10/Alice (M5 left these): the 4K machines without the RAM pack; the
+  Alice 32/90 (another ROM: RAM vectors at $3200, EF9345 display) and
+  the MCX-128's BASIC; a GETCH cursor; checking the Alice's clock (taken
+  as the MC-10's 0.894886 MHz) on hardware
 - when the maintainer asks: a GitHub repository (retrotinker/plm01), the
   first tag and release

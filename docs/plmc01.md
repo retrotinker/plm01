@@ -18,10 +18,10 @@ programming language of the late 1970s, for the Motorola MC6801/6803 and
 the Hitachi HD6301/6303. plm01 is a fork of
 [plm09](https://github.com/retrotinker/plm09), a PL/M-80 compiler for the
 6809, made from plm09 0.7.0-3 (commit `c0b93fad8905`), and it is **in
-development**: this manual describes version 0.4.0, the end of milestone
-**M4, procedures, interrupts and modules**.
+development**: this manual describes version 0.5.0, the end of milestone
+**M5, the MC-10 and Alice targets**.
 
-**What works at M4.** The front end, carried over from plm09: the lexer
+**What works at M5.** The front end, carried over from plm09: the lexer
 (with `$INCLUDE`), the parser (with LITERALLY substitution) and the
 semantic checks (declarations, types, PL/M-80's typing rules, procedures,
 recursion, labels, structures, BASED variables, AT, INITIAL and DATA). It
@@ -39,10 +39,12 @@ INTERRUPT procedures on the 6801's own interrupts and vectors, `--vectors`
 for programs that start from reset (with an ld01 script that places the
 vector table), and programs of several modules. The `run` and `obj`
 suites' programs and the `fuzz` suite's random programs run in sim6801
-with the results plm09 gives on the 6809.
+with the results plm09 gives on the 6809. And (M5) the first machines:
+the **Tandy MC-10** with its 16K RAM pack and the **Matra & Hachette
+Alice**, under their Micro Color BASIC, with cassette files written by
+objcopy01 (see [Running on an MC-10 or Alice]).
 
-**What doesn't yet.** The targets: so far there are only the sim6801
-hooks and a template for a board of your own. They come next:
+**What doesn't yet.** The other targets and the 6303's instructions:
 
 | Milestone | Contents |
 |---|---|
@@ -50,7 +52,7 @@ hooks and a template for a board of your own. They come next:
 | M2 (done) | the runtime (start-up code, 16-bit multiply and divide, copy, TIME, PARITY) rewritten for the 6801, the sim6801 hooks, and the `rt` suite on sim6801 |
 | M3 (done) | expressions and statements on the 6801 (code generation "A": the hardware stack, with the stack depth tracked at compile time and data reached through `TSX`), and the `run` (without REENTRANT) and `fuzz` suites |
 | M4 (done) | procedures, REENTRANT stack frames, programs of several modules (`obj` suite), INTERRUPT procedures with the 6801's vector table and `--vectors` |
-| M5 | the TRS-80 MC-10 (with the 16K RAM pack) and the Matra Alice: ROM vectors, `.c10` cassette files written by objcopy01, a stand-in ROM in sim6801, screen tests under XRoar |
+| M5 (done) | the TRS-80 MC-10 (with the 16K RAM pack) and the Matra Alice: hooks on the ROM's routines and RAM vectors, `.c10` cassette files written by objcopy01, a stand-in ROM in sim6801 (`mc10` suite), screen tests under XRoar (`xroar-mc10`, `xroar-alice`) |
 | M6 | a 6303 code generation option (`XGDX` and the HD6301's other instructions) |
 | M7 | the Psion Organiser II |
 | M8 | the Epson HX-20 |
@@ -63,9 +65,9 @@ tests run them in [sim6801](https://github.com/retrotinker/sim6801),
 whose `--io` I/O block is the one plm09's tests use in sim6809. As in plm09,
 all I/O goes through a small **hooks library** chosen at link time, so
 the compiler's output doesn't depend on the machine; there are hooks for
-sim6801 and a template for a board of your own (on the 6801's serial
-interface), and the targets planned are the MC-10 and the Alice, the Psion
-Organiser II and the Epson HX-20.
+sim6801, for the MC-10 and the Alice, and a template for a board of your
+own (on the 6801's serial interface), and the targets planned next are the
+Psion Organiser II and the Epson HX-20.
 
 **What was removed from plm09, and why.** The 6801 has no OS-9 and none of
 the 6809's position-independent addressing (`,PCR`, `LBSR`, U as a data
@@ -103,7 +105,8 @@ generator in M3, and its ld09 script for `--vectors` programs,
 
 ```
 make            # builds build/plmc01 and the runtime libraries
-make test       # runs the rt, man, lex, parse, err, run, obj and fuzz suites
+make test       # runs the rt, man, lex, parse, err, run, obj, mc10,
+                # xroar-mc10, xroar-alice and fuzz suites
 make install    # copies plmc01 to BINDIR, its man page to MANDIR/man1
                 # and the runtime to DATADIR/plm01/runtime
 ```
@@ -112,11 +115,14 @@ make install    # copies plmc01 to BINDIR, its man page to MANDIR/man1
 drops `-Werror`), and assembles the runtime libraries in place (see [Hooks,
 runtime and modules]) with as01 and ar01 from
 [mc6801-tools](https://github.com/retrotinker/mc6801-tools) 2.3.0 or
-later (`AS01=` and `AR01=` name others). The `rt`, `run`, `obj` and `fuzz`
-suites of `make test` assemble and link with as01, ld01 and objcopy01 and
-run programs in [sim6801](https://github.com/retrotinker/sim6801) 1.0.0
-or later, found on PATH or given by `LD01=`, `OBJCOPY01=` and `SIM6801=`;
-the other suites need only plmc01, python3 and groff (see [Testing]).
+later (`AS01=` and `AR01=` name others). The `rt`, `run`, `obj`, `mc10`
+and `fuzz` suites of `make test` assemble and link with as01, ld01 and
+objcopy01 and run programs in
+[sim6801](https://github.com/retrotinker/sim6801) 1.0.0 or later, found
+on PATH or given by `LD01=`, `OBJCOPY01=` and `SIM6801=`; `xroar-mc10`
+and `xroar-alice` also run them under XRoar with the machines' ROMs, and
+skip themselves without; the other suites need only plmc01, python3 and
+groff (see [Testing]).
 
 `BINDIR` defaults to `$(PREFIX)/bin`, and `PREFIX` to `/usr/local`; for
 example `make install BINDIR=~/bin`. `DESTDIR` is put in front for staged
@@ -145,7 +151,7 @@ prints the version:
 
 ```
 $ build/plmc01 --version
-plmc01 (plm01) 0.4.0
+plmc01 (plm01) 0.5.0
 ```
 
 A first program:
@@ -192,8 +198,8 @@ $ sim6801 --io 0xFF00 sum.s19
 
 `make run F=sum.plm` does all that in the source tree and prints the
 output. `contrib/` has examples with a Makefile for an installed plm01
-(`make -C contrib`, and `make -C contrib/obj` for a program of two
-modules).
+(`make -C contrib`, `make -C contrib TARGET=mc10` for MC-10 cassette
+files, and `make -C contrib/obj` for a program of two modules).
 
 # Command-line usage
 
@@ -765,12 +771,14 @@ the SCI and output compare interrupts.
   and it can interrupt its own procedure.
 * **Installation:** at start-up the program calls the hooks' `PLM_SETINT`
   for each INTERRUPT procedure, which points that interrupt at `RT_INTn`
-  (the sim6801 hooks store it in the vector: see [The hooks provided]).
+  (the sim6801 hooks store it in the vector, the MC-10 hooks in the RAM
+  vector the ROM's vector jumps through: see [The hooks provided]).
   For a ROM-based system, `--vectors` writes `RT_INTn` into the vector
   table (see [The vector table]).
 * **`ENABLE;` and `DISABLE;`** clear and set the I mask (`CLI`, `SEI`).
   NMI can't be disabled. Programs start with interrupts as the hooks leave
-  them: masked after a reset (and in the simulator).
+  them: masked after a reset (and in the simulator), and on the MC-10,
+  whose BASIC runs with them masked.
 * **CALL:** an interrupt procedure may also be called like any untyped
   procedure. Interrupts aren't masked for such a call, and when it returns
   they are enabled, as by `ENABLE`.
@@ -1389,6 +1397,7 @@ A program is linked from these pieces, all in `runtime/` (built by `make`):
 | `crtplm.o` | `crt0.s` | the start-up code, `RT_START`; linked first by ld01's `-Cplm` |
 | `libplm.a` | `mul16.s`, `div16.s`, `copy.s`, `time.s`, `parity.s` | the runtime routines, one module each, so ld01 links only those the program uses |
 | `sim/libhooks.a` | `sim/hooks.s` | the hooks for sim6801; linked by `-lhooks` from the `-Lruntime/sim` directory |
+| `mc10/libhooks.a` | `mc10/hooks.s` | the hooks for the MC-10 and the Alice under Micro Color BASIC (`-Lruntime/mc10`; see [Running on an MC-10 or Alice]) |
 | (none) | `example/hooks.s` | a template for real hardware, assembled and linked as an object in place of `-lhooks` |
 
 The main module exports `PLM_MAIN` (its statements); the modules IMPORT
@@ -1554,20 +1563,21 @@ GETCH:  PROCEDURE BYTE EXTERNAL;                      END GETCH;
 EXIT:   PROCEDURE (CODE) EXTERNAL; DECLARE CODE BYTE; END EXIT;
 ```
 
-`PUTDEC` prints a number in decimal followed by a newline. The two hooks
+`PUTDEC` prints a number in decimal followed by a newline. The hooks
 directories of `runtime/` compared:
 
-| | `sim` | `example` |
-|---|---|---|
-| for | sim6801 with `--io 0xFF00` | real hardware: the 6801's on-chip serial interface (SCI) |
-| `PUTCH` | the I/O block's character output (+0) | SCI, waits until it can send |
-| `GETCH` | standard input (+1); 0 at end of input | SCI, waits for a character |
-| `PUTDEC` | the I/O block's decimal output (+4/+5) | via `RT_DIV16`, ends with CR LF |
-| `EXIT`, end of program | exit status (+2) | stops in a loop |
-| `HALT` | exit status 0 | stops in a loop |
-| `PLM_SETINT` | stores X in the vector at `$FFF0` + 2B (B = 0 to 4 or 6; 5, SWI, and 7, reset, do nothing) | does nothing: use `--vectors` |
-| `RT_CYCLES100` (`TIME`) | 100: sim6801 counts cycles, taken as a 1 MHz E clock | 123 (1.2288 MHz: a 4.9152 MHz crystal); edit a copy |
-| stack (`RT_STACKTOP`) | `$FF00` (`$FEFF` down, below the I/O block) | `$8000` |
+| | `sim` | `mc10` | `example` |
+|---|---|---|---|
+| for | sim6801 with `--io 0xFF00` | the MC-10 (16K RAM pack) and the Alice, under Micro Color BASIC | real hardware: the 6801's on-chip serial interface (SCI) |
+| `PUTCH` | the I/O block's character output (+0) | the ROM's `CHROUT`; LF sent as CR | SCI, waits until it can send |
+| `GETCH` | standard input (+1); 0 at end of input | the ROM's `POLCAT`: waits for a key | SCI, waits for a character |
+| `PUTDEC` | the I/O block's decimal output (+4/+5) | via `RT_DIV16`, ends with CR | via `RT_DIV16`, ends with CR LF |
+| `EXIT`, end of program | exit status (+2) | back to BASIC (the exit status is lost) | stops in a loop |
+| `HALT` | exit status 0 | back to BASIC | stops in a loop |
+| `PLM_SETINT` | stores X in the vector at `$FFF0` + 2B (B = 0 to 4 or 6; 5, SWI, and 7, reset, do nothing) | a `JMP` to X in BASIC's RAM vector `$4200` + 3B (0 to 4 or 6), put back at the end | does nothing: use `--vectors` |
+| `RT_CYCLES100` (`TIME`) | 100: sim6801 counts cycles, taken as a 1 MHz E clock | 89 (0.894886 MHz) | 123 (1.2288 MHz: a 4.9152 MHz crystal); edit a copy |
+| stack (`RT_STACKTOP`) | `$FF00` (`$FEFF` down, below the I/O block) | 0: BASIC's | `$8000` |
+| other | | `CLS` | |
 
 **sim.** sim6801's I/O block (`--io BASE`) has sim6809's layout, and the
 sim hooks put it at `$FF00`, where sim6809 has it, clear of the 6801's
@@ -1693,6 +1703,132 @@ The `obj` test suite links such programs and runs them in sim6801.
 * **The flags are per module:** the carry and result that PLUS, MINUS,
   CARRY, ZERO, SIGN and PARITY use are those of the last `+ - PLUS MINUS
   SCL SCR DEC` executed *in the same module*.
+
+# Running on an MC-10 or Alice
+
+The `mc10` hooks run programs on a **Tandy MC-10** with the 16K RAM pack
+and on the **Matra & Hachette Alice** (the French MC-10, taken to have
+the same 16K added, as XRoar's `alice` machine has), under the Micro
+Color BASIC in their ROMs. One library serves
+both: the Alice's ROM differs from the MC-10's only in its keyboard
+routine and tables, and every ROM address the hooks use is the same in
+both. Compile, assemble, link at `$5000` and write a cassette file:
+
+<!-- installed-paths
+```
+$ plmc01 -o hello.s hello.plm
+$ as01 -o hello.o hello.s
+$ ld01 -T0x5000 -L@RUNTIME@ -L@RUNTIME@/mc10 -o hello.aout -Cplm hello.o -lhooks -lplm
+$ objcopy01 -O c10 -n HELLO hello.aout hello.c10
+```
+-->
+<!-- source-paths -->
+```
+$ build/plmc01 -o hello.s hello.plm
+$ as01 -o hello.o hello.s
+$ ld01 -T0x5000 -Lruntime -Lruntime/mc10 -o hello.aout -Cplm hello.o -lhooks -lplm
+$ objcopy01 -O c10 -n HELLO hello.aout hello.c10
+```
+<!-- /source-paths -->
+
+then, on the machine, with the tape in the recorder:
+
+```
+CLEAR 100,20480
+CLOADM
+EXEC
+```
+
+* **Cassette files:** `objcopy01 -O c10` writes the program as a cassette
+  file of the MC-10's format (a name block, `-n`, up to 8 characters, then
+  the data blocks, with the load and entry addresses), the form MC-10
+  emulators read; `-O cas` is the same bytes under the name Color
+  Computer emulators use, and `-O wav` the same recording as audio (8-bit
+  mono WAV at 43200 Hz) to play into a real machine's cassette input.
+  `CLOADM` (or `CLOADM"HELLO"`) loads the program where it was linked and
+  remembers its entry point, which `EXEC` then calls. An emulator can do
+  both at once: `xroar -machine mc10 -run hello.c10` (or `-machine
+  alice`) attaches the tape, starts it and types `CLOADM:EXEC`. (These
+  machines have no motor control, so XRoar's tape is otherwise paused:
+  after typing `CLOADM` yourself, press play in its tape dialog.)
+* **Load address and memory:** with the RAM pack the machine has 20K of
+  RAM, `$4000`--`$8FFF`: the internal 4K at `$4000`--`$4FFF`, the pack at
+  `$5000`--`$8FFF`. The text screen is `$4000`--`$41FF`, BASIC keeps its
+  RAM vectors and variables at `$4200`--`$4345` and its program from
+  `$4346`, and the ROM's own variables fill the 6803's internal RAM,
+  `$0080`--`$00FF` (the on-chip registers are `$0000`--`$001F`). BASIC
+  puts its string space and its stack at the top of RAM (`EXEC` enters a
+  program with S = `$8F97`), so a program linked at `$5000`, the start of
+  the RAM pack, can run without anything more if it ends well below that.
+  `CLEAR 100,20480` makes BASIC keep everything below `$5000` (its
+  strings at `$4F9B`--`$4FFF`, its stack under them), which leaves all of
+  `$5000`--`$8FFF` to the program and its `MEMORY`; then `EXEC` enters it
+  with S = `$4F98`. Without the RAM pack there is no room
+  for a program beside BASIC's: these hooks assume the pack.
+* **Running and returning:** `EXEC` calls the program, which runs on
+  BASIC's own stack (`RT_STACKTOP` is 0) and returns to BASIC when it
+  ends, on `HALT`, or on `EXIT` (whose exit status BASIC ignores).
+* **Vectors:** never use `--vectors` here: the vector table at `$FFF0` is
+  in ROM.
+* **Output** goes through the ROM's `CHROUT` (through its vector at
+  `$FFDE`), so to the screen, scrolling at the bottom, or to the printer
+  while BASIC has redirected it. The ROM ignores LF (10), so `PUTCH(10)`
+  is sent as CR, the MC-10's newline, and `PUTDEC` ends its number with
+  CR: a program written for the simulator prints the same way here.
+  Lower-case letters show as inverse video. `CLS` (`CLS: PROCEDURE
+  EXTERNAL;`) clears the screen and puts the cursor at the top.
+* **Input:** `GETCH` waits for a key with the ROM's `POLCAT` (through its
+  vector at `$FFDC`), which scans the keyboard and returns a key when it
+  is pressed; ENTER gives 13. There is no cursor and no echo.
+* **Interrupts:** the ROM's vectors at `$FFF0` jump through RAM: interrupt
+  *n*'s vector holds `$4200` + 3*n*, where BASIC puts an `RTI` for each
+  (it uses no interrupts). `PLM_SETINT` writes a `JMP` to the program's
+  entry there (keeping the old contents), and `PLM_EXIT` puts them back,
+  so INTERRUPT *n* keeps the 6801's meaning (see [INTERRUPT procedures,
+  ENABLE and DISABLE]). The machine itself can raise the 6803's timer
+  interrupts, which BASIC leaves disabled: 1 (timer overflow, every 65536
+  E cycles, about 73 ms), 2 (output compare) and 3 (input capture), each
+  enabled by its bit in TCSR (`$08`); the test suite runs a timer
+  overflow procedure under XRoar. Whether anything raises IRQ (4) or NMI
+  (6) depends on what is plugged into the expansion port. BASIC runs with
+  interrupts masked, so a program must `ENABLE` them, and the end of the
+  program masks them again. The procedure must clear the timer's flag
+  (for the overflow: read TCSR, then the counter at `$09`).
+* **TIME:** `RT_CYCLES100` is 89, for the E clock of 0.894886 MHz (the
+  3.579545 MHz crystal divided by 4); `TIME(n)` waits n units of 88
+  cycles, 98.3 µs each.
+
+For example, `contrib/hello.plm` (which prints 1, 4, 9, 16, 25 and `!`
+with `PUTDEC` and `PUTCH`), run in XRoar with `-run`, leaves this
+on the MC-10's screen; `F HELLO` is BASIC's, when `CLOADM` finds the
+program on the tape, and the program doesn't clear the screen first:
+
+```
+F HELLO   1
+4
+9
+16
+25
+!
+```
+
+`make -C contrib TARGET=mc10` builds the examples as cassette files,
+among them `keys.plm`, which echoes keys until ENTER.
+
+**What the hooks use from the ROM.** These addresses were found by
+disassembling the ROMs (MAME's `mc10.rom` and `alice.rom`), and are the
+same in both:
+
+| Address | What | Used by |
+|---|---|---|
+| `$FFDC` | vector to `POLCAT` (`$F883`): A = the key, or 0 with Z set; keeps B and X | `GETCH` |
+| `$FFDE` | vector to `CHROUT` (`$F9C6`): A to the screen, or the printer if `$E8` isn't 0; keeps A, B and X | `PUTCH`, `PUTDEC` |
+| `$FBD4` | clears the screen with the character in B (`$60`, green: what BASIC's `CLS` does) and homes the cursor (`$4280`) | `CLS` |
+| `$4200`--`$4214` | the RAM vectors: 3 bytes each for SCI, timer overflow, output compare, input capture, IRQ, SWI and NMI, which the ROM's vectors at `$FFF0`--`$FFFC` point to | `PLM_SETINT`, `PLM_EXIT` |
+
+The test suite checks these hooks in sim6801, against a stand-in for the
+ROM (the `mc10` suite), and on emulated machines with the real ROMs under
+XRoar (`xroar-mc10`, `xroar-alice`): see [Testing].
 
 # Generated code
 
@@ -2211,12 +2347,15 @@ listing has each statement's source line as a comment before its code.
 | `err` | 206 programs that must fail, each with the expected message and position |
 | `run` | complete programs (`tests/run/`, 41) compiled, assembled by as01, linked by ld01 at `$0100` with the sim hooks (with `--vectors`, by `vectors.ld` straight to S-records) and run in `sim6801 --io 0xFF00`, with their output and exit status compared (`X.out`, `X.rc`; `X.in` is the input); a first line `/* PLMCARGS: ... */` gives compiler options, a `/* LDARGS: ... */` line ld01 options, and a `/* SIMARGS: ... */` line sim6801 options. Among them: REENTRANT procedures (recursion, indirect recursion, the manual's examples, frames past the 255-byte reach of an indexed offset in `bigframe`), INTERRUPT procedures on IRQ and NMI from the simulator's lines and timer (interrupting arithmetic, MOVE and a REENTRANT procedure the handler also uses, with the flags kept, and NMI leaving with GOTO) in `interrupt`, the on-chip interrupts 0 to 3 (which sim6801 can't raise: their vectors, and their entries run through IRQ's vector) in `intvec`, and `--vectors` with the vectors in ROM and the run started from reset in `vectors` |
 | `obj` | programs of several modules (`tests/obj/NAME/`: `main.plm`, the main module, and others), each module compiled and assembled, all linked by ld01 with the sim hooks and run: PUBLIC procedures (a REENTRANT one recursing), calls back into the main module, a chain through three modules, an exit status set in another module |
+| `mc10` | the MC-10 hooks in sim6801 (`--rom 0xE000`), with `tests/mc10/fakerom.s`, a stand-in for the ROM loaded after the program: the ROM routines the hooks call (writing to the I/O block, CR unchanged), its vectors through RAM at `$4200`, and a fake `EXEC` that calls the program on a BASIC-like stack and checks that it comes back with that stack, BASIC's RAM vectors put back and interrupts masked (exit status 99, 98 or 97 if not). It runs `tests/mc10/X.plm` with `X.out` (CR newlines; `X.in`, `X.rc`), linked at `$5000`: `CLS`, `PUTCH`, `PUTDEC`, `GETCH`, `HALT` deep in calls, `EXIT`, the built-ins, IRQ and NMI procedures through the RAM vectors; then the `run` programs that need no options or input (33; a `NOT-MC10:` line excludes one), with their newlines made CR; then `tests/mc10/obj`, two modules linked at `$6000` |
+| `xroar-mc10`, `xroar-alice` | the `tests/mc10` programs that have an `X.screen` file, and `tests/mc10/obj`, as cassette files on an emulated MC-10 or Alice with its real ROM (XRoar; `$MC10_ROM`, `$ALICE_ROM`: the ROM file or MAME's zip, by default `/usr/share/mame/roms/mc10.zip` and `alice.zip`; skipped without XRoar or the ROM). XRoar's `-run` attaches each and types `CLOADM:EXEC`, then `X.keys` if there is one; when the program has returned to BASIC, XRoar takes a snapshot, and `tools/mc10_screen.py` decodes the text screen for comparison with `X.screen`. Besides the sim6801 programs' screens, `tof` (a timer overflow INTERRUPT procedure) and `time` (`TIME(100)` timed with the 6803's free-running counter) run only here |
 | `fuzz` | 200 random programs (`make fuzz-test N=...` for another number) from `tests/gen/exprgen.c`, which writes expressions over BYTE and ADDRESS variables, arrays, structures and BASED variables, conversions, the built-ins and the flags, iterative DO and DO CASE, and computes the expected output with its own C model of PL/M-80's rules; half of them run inside a REENTRANT procedure, with the scalars on the stack, and two out of three of those behind a 236- or 300-byte array, so that the scalars are partly or wholly out of an indexed offset's reach |
 
-Any as01 or ld01 message (a warning) fails a test. `rt`, `run`, `obj`
-and `fuzz` need mc6801-tools (as01, ld01, objcopy01) and sim6801, from PATH
-or `AS01=`, `LD01=`, `OBJCOPY01=` and `SIM6801=`; the others need only
-plmc01, python3 and groff:
+Any as01 or ld01 message (a warning) fails a test. `rt`, `run`, `obj`,
+`mc10` and `fuzz` need mc6801-tools (as01, ld01, objcopy01) and sim6801,
+from PATH or `AS01=`, `LD01=`, `OBJCOPY01=` and `SIM6801=`; `xroar-mc10`
+and `xroar-alice` also XRoar and the ROMs; the others need only plmc01,
+python3 and groff:
 
 ```
 $ make test
@@ -2228,7 +2367,17 @@ parse: 16 passed, 0 failed
 err: 206 passed, 0 failed
 run: 41 passed, 0 failed
 obj: 2 passed, 0 failed
+mc10: 39 passed, 0 failed
+xroar-mc10: 7 passed, 0 failed
+xroar-alice: 7 passed, 0 failed
 fuzz: 200 passed, 0 failed
+```
+
+Without XRoar, or without a ROM, those two suites say so and pass, as
+in CI:
+
+```
+xroar-mc10: no ROM at /usr/share/mame/roms/mc10.zip (set MC10_ROM; skipped)
 ```
 
 On a mismatch the runner prints a diff and leaves the outputs, and every
@@ -2247,7 +2396,9 @@ program is kept as `build/tests/fuzz-fail-SEED.plm`.
 | `src/codegen.c` | assembly output: MC6801 code for as01 (M3; REENTRANT, INTERRUPT and `--vectors` in M4) |
 | `runtime/crt0.s`, `runtime/*.s` | start-up code and runtime routines for as01: `crtplm.o` and `libplm.a` (built by `make`) |
 | `runtime/sim/hooks.s` | the sim6801 hooks (`libhooks.a`, built by `make`) |
+| `runtime/mc10/hooks.s` | the MC-10 and Alice hooks (`libhooks.a`, built by `make`) |
 | `runtime/example/hooks.s` | the template for real hardware (the 6801's serial interface) |
 | `runtime/vectors.ld` | the ld01 script for `--vectors` programs (installed with the runtime) |
-| `tests/` | the test suites (`tests/run_tests.sh`; `tests/gen/exprgen.c`, the fuzz suite's generator) |
+| `tests/` | the test suites (`tests/run_tests.sh`; `tests/gen/exprgen.c`, the fuzz suite's generator; `tests/mc10/fakerom.s`, the stand-in ROM) |
+| `tools/mc10_screen.py` | decodes the MC-10's text screen from an XRoar snapshot (the `xroar-mc10` and `xroar-alice` suites) |
 | `contrib/` | example programs, with Makefiles for an installed plm01 |
