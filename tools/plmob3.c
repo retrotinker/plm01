@@ -41,7 +41,7 @@
 
 static const char *progname = "plmob3";
 
-static void fatal(const char *fmt, ...)
+static _Noreturn void fatal(const char *fmt, ...)
 {
     va_list ap;
     fprintf(stderr, "%s: ", progname);
