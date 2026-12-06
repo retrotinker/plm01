@@ -56,7 +56,7 @@ static void usage(FILE *f)
 {
     fprintf(f,
             "usage: plmob3 [options] low.s19 high.s19\n"
-            "  (the program linked by ld01 with runtime/psion/psion.ld at 0 and at $0101)\n"
+            "  (the program linked by ld01 with its script psion.ld at 0 and at $0101)\n"
             "  -o FILE       the OB3 file (default: NAME.OB3)\n"
             "  -n NAME       the procedure's name (default: from -o, or from low.s19)\n"
             "  -m BYTES      reserve BYTES after the program, for MEMORY (default 0)\n"

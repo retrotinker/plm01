@@ -1883,7 +1883,7 @@ options (also in its man page, `plmob3(1)`):
 ```
 $ plmob3 --help
 usage: plmob3 [options] low.s19 high.s19
-  (the program linked by ld01 with runtime/psion/psion.ld at 0 and at $0101)
+  (the program linked by ld01 with its script psion.ld at 0 and at $0101)
   -o FILE       the OB3 file (default: NAME.OB3)
   -n NAME       the procedure's name (default: from -o, or from low.s19)
   -m BYTES      reserve BYTES after the program, for MEMORY (default 0)

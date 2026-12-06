@@ -65,10 +65,10 @@ sim6801 simulator, and for the Tandy MC-10 (with the 16K RAM pack) and
 the Matra & Hachette Alice under Micro Color BASIC, whose programs
 objcopy01 writes as cassette files, and for the Psion Organiser II XP,
 whose programs plmob3 makes OPL procedures of: OB3 files, which the
-Comms Link loads, and datapak images.  An option makes it write code for
-the Hitachi HD6301/6303 that uses that processor's own instructions
-(XGDX, AIM, OIM, EIM, TIM).  More targets are to come.  The PDF manual is
-in plm01-doc.
+Comms Link loads, and OPK images of its memory packs.  An option makes
+it write code for the Hitachi HD6301/6303 that uses that processor's own
+instructions (XGDX, AIM, OIM, EIM, TIM).  More targets are to come.  The
+PDF manual is in plm01-doc.
 
 %package doc
 Summary:        The plmc01 manual, for the PL/M-80 compiler for the Motorola 6801
