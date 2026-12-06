@@ -1,5 +1,5 @@
 Name:           plm01
-Version:        0.4.0
+Version:        0.5.0
 Release:        1%{?dist}
 Summary:        PL/M-80 compiler for the Motorola 6801 (in development)
 
@@ -59,9 +59,12 @@ is complete, it writes MC6801 assembly for mc6801-tools' as01 for every
 expression and statement and for every kind of procedure (EXTERNAL,
 PUBLIC, REENTRANT and INTERRUPT ones included), and its runtime
 libraries (start-up code, multiply, divide, copy, TIME, PARITY) and
-hooks for the sim6801 simulator are linked with the programs by ld01,
-with an ld01 script for programs that carry the 6801's vector table.
-More targets are to come.  The PDF manual is in plm01-doc.
+hooks are linked with the programs by ld01, with an ld01 script for
+programs that carry the 6801's vector table.  There are hooks for the
+sim6801 simulator, and for the Tandy MC-10 (with the 16K RAM pack) and
+the Matra & Hachette Alice under Micro Color BASIC, whose programs
+objcopy01 writes as cassette files.  More targets are to come.  The PDF
+manual is in plm01-doc.
 
 %package doc
 Summary:        The plmc01 manual, for the PL/M-80 compiler for the Motorola 6801
@@ -70,7 +73,8 @@ BuildArch:      noarch
 %description doc
 The plmc01 manual (PDF): building and installing plm01, the PL/M-80 it
 compiles and its semantics, the diagnostics, the runtime and hooks for
-the 6801, and the code it generates.
+the 6801, running programs on the MC-10 and the Alice, and the code it
+generates.
 
 %prep
 %autosetup -p1
@@ -87,8 +91,9 @@ make -B docs
 %make_install PREFIX=%{_prefix} BINDIR=%{_bindir} MANDIR=%{_mandir} DATADIR=%{_datadir} WERROR=
 
 %check
-# rt, run, obj and fuzz (in sim6801), man, lex, parse and err
-make WERROR= test
+# the suites that need nothing beyond mc6801-tools, sim6801, python3 and
+# groff: all but xroar-mc10 and xroar-alice (XRoar and the machines' ROMs)
+make WERROR= rt-test man-test lex-test parse-test err-test run-test obj-test mc10-test fuzz-test
 
 %files
 %license LICENSE
@@ -102,6 +107,16 @@ make WERROR= test
 %doc docs/plmc01.pdf
 
 %changelog
+* Sun Dec 06 2026 John W. Linville <linville@tuxdriver.com> - 0.5.0-1
+- Milestone M5: hooks for the Tandy MC-10 with the 16K RAM pack and the
+  Matra & Hachette Alice (runtime/mc10, one library for both ROMs) on
+  Micro Color BASIC's character output, keyboard and screen clear (a CLS
+  hook), its RAM interrupt vectors, BASIC's stack and a return to BASIC;
+  programs linked at $5000 and written as cassette files by objcopy01
+- %%check runs the mc10 suite (the hooks in sim6801 against a stand-in
+  for the ROM); the suites on the real ROMs under XRoar aren't run there
+- contrib: make TARGET=mc10, and keys.plm
+
 * Sat Dec 05 2026 John W. Linville <linville@tuxdriver.com> - 0.4.0-1
 - Milestone M4: REENTRANT procedures, with their frames on the 6801's
   stack (reached through TSX and the compile-time stack depth, frames of
