@@ -1,5 +1,5 @@
 Name:           plm01
-Version:        0.3.0
+Version:        0.4.0
 Release:        1%{?dist}
 Summary:        PL/M-80 compiler for the Motorola 6801 (in development)
 
@@ -56,11 +56,12 @@ plm01 is a compiler for PL/M-80, plmc01, for the Motorola MC6801/6803 and
 Hitachi HD6301/6303, forked from plm09 (a PL/M-80 compiler for the 6809).
 It is in development: its front end (lexer, parser and semantic checks)
 is complete, it writes MC6801 assembly for mc6801-tools' as01 for every
-expression and statement and for ordinary, EXTERNAL and PUBLIC
-procedures, and its runtime libraries (start-up code, multiply, divide,
-copy, TIME, PARITY) and hooks for the sim6801 simulator are linked with
-the programs by ld01.  REENTRANT and INTERRUPT procedures, the vector
-table and more targets are to come.  The PDF manual is in plm01-doc.
+expression and statement and for every kind of procedure (EXTERNAL,
+PUBLIC, REENTRANT and INTERRUPT ones included), and its runtime
+libraries (start-up code, multiply, divide, copy, TIME, PARITY) and
+hooks for the sim6801 simulator are linked with the programs by ld01,
+with an ld01 script for programs that carry the 6801's vector table.
+More targets are to come.  The PDF manual is in plm01-doc.
 
 %package doc
 Summary:        The plmc01 manual, for the PL/M-80 compiler for the Motorola 6801
@@ -86,7 +87,7 @@ make -B docs
 %make_install PREFIX=%{_prefix} BINDIR=%{_bindir} MANDIR=%{_mandir} DATADIR=%{_datadir} WERROR=
 
 %check
-# rt, run and fuzz (in sim6801), man, lex, parse and err (obj waits for M4)
+# rt, run, obj and fuzz (in sim6801), man, lex, parse and err
 make WERROR= test
 
 %files
@@ -101,6 +102,16 @@ make WERROR= test
 %doc docs/plmc01.pdf
 
 %changelog
+* Sat Dec 05 2026 John W. Linville <linville@tuxdriver.com> - 0.4.0-1
+- Milestone M4: REENTRANT procedures, with their frames on the 6801's
+  stack (reached through TSX and the compile-time stack depth, frames of
+  any size), INTERRUPT procedures numbered by the 6801's vectors (0 SCI,
+  1 timer overflow, 2 output compare, 3 input capture, 4 IRQ, 6 NMI),
+  --vectors and the ld01 script vectors.ld (installed with the runtime)
+- the sim hooks' PLM_SETINT stores any of those vectors; RT_COPY's
+  words are exported, for the interrupt entries to save
+- %%check runs the obj suite, and the fuzz suite with REENTRANT programs
+
 * Sat Dec 05 2026 John W. Linville <linville@tuxdriver.com> - 0.3.0-1
 - Milestone M3: plmc01 writes MC6801 assembly for as01 (code generation
   "A": the hardware stack, its depth tracked at compile time, operands
