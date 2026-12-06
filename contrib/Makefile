@@ -1,6 +1,7 @@
-# plm01 M1: this is still plm09's build, with bcc09's 6809 tools and
-# sim6809, and plm01 installs no runtime yet; M3 (and M4 for contrib/obj)
-# moves it to mc6801-tools and sim6801.
+# Example programs built with an installed plm01: plmc01 writes an object
+# for as01, ld01 links it with the runtime and the sim hooks, objcopy01
+# writes S-records and sim6801 runs them.
+#   make [PLM01_SHARE=/usr/local/share/plm01]
 .PHONY: all clean
 
 all: hello sum
@@ -8,28 +9,28 @@ all: hello sum
 # Supported TARGET values: "sim" (the default)
 TARGET ?= sim
 
-PLM01_SHARE = /usr/share/plm01
+PLM01_SHARE ?= /usr/share/plm01
 RUNTIME = $(PLM01_SHARE)/runtime
 PLMC ?= plmc01
-SIM6809 ?= sim6809
-AS09 ?= as09
-LD09 ?= ld09
-OBJCOPY09 ?= objcopy09
+SIM6801 ?= sim6801
+AS01 ?= as01
+LD01 ?= ld01
+OBJCOPY01 ?= objcopy01
 
 %.o: %.s
-	$(AS09) -o $@ $<
+	$(AS01) -o $@ $<
 
 ifeq ($(TARGET), sim)
-# an object for as09, linked by ld09 with the runtime and the sim hooks
+# an object for as01, linked by ld01 with the runtime and the sim hooks
 %.s: %.plm
 	$(PLMC) -o $@ $<
 
 %.s19: %.o
-	$(LD09) -T0100 -L$(RUNTIME) -L$(RUNTIME)/sim -o $*.aout -Cplm $< -lhooks -lplm
-	$(OBJCOPY09) -O srec $*.aout $@
+	$(LD01) -T0x0100 -L$(RUNTIME) -L$(RUNTIME)/sim -o $*.aout -Cplm $< -lhooks -lplm
+	$(OBJCOPY01) -O srec $*.aout $@
 
 %: %.s19
-	$(SIM6809) $<
+	$(SIM6801) --io 0xFF00 $<
 else
 $(error unknown TARGET: $(TARGET))
 endif
