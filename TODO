@@ -1,8 +1,6 @@
 plm01: the milestones still to do (docs/DESIGN.md has the table)
 
-- M7: Psion Organiser II target (an HD6303: compile with --cpu 6303; its
-  hooks define RT_TIMEK EQU (RT_CYCLES100-6)/4, since RT_TIME's loop
-  takes 4 * RT_TIMEK + 8 cycles on the HD6303)
+- M7: Psion Organiser II target (an HD6303: compile with --cpu 6303)
   (https://www.jaapsch.net/psion/pdffiles/shaw_using.pdf)
   (https://www.jaapsch.net/psion/manxp.htm)
 - M8: Epson HX-20 target
@@ -29,8 +27,6 @@ plm01: the milestones still to do (docs/DESIGN.md has the table)
   bytes after TSX, which is worth measuring), and a second libplm.a
   would need a -L per CPU.  With --cpu 6303, a pushed word could be
   XGDX/PSHX (one cycle less than PSHB/PSHA) where D is dead after it.
-  The sim hooks' RT_TIMEK is the 6801's, so run/time is skipped by
-  run6303: a sim6303 hooks variant would test TIME on the HD6303.
 - MC-10/Alice (M5 left these): the 4K machines without the RAM pack; the
   Alice 32/90 (another ROM: RAM vectors at $3200, EF9345 display) and
   the MCX-128's BASIC; a GETCH cursor; checking the Alice's clock (taken

@@ -34,7 +34,7 @@
 
 RT_STACKTOP	EQU	0		; keep BASIC's stack
 RT_CYCLES100	EQU	89		; TIME: E = 3.579545 MHz / 4 = 0.894886 MHz
-RT_TIMEK	EQU	(RT_CYCLES100-7)/6	; for RT_TIME: 13, a unit of 88 cycles
+RT_TIMEK	FCB	(RT_CYCLES100-13)/5	; for RT_TIME: 15, a unit of 90 cycles
 
 ROM_POLCAT	EQU	$FFDC		; vector: poll the keyboard; A = key, Z set if none
 ROM_CHROUT	EQU	$FFDE		; vector: output A to device $E8 (0 = screen)

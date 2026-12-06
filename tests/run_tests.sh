@@ -131,6 +131,11 @@ suite_rt() {
         "$SIM" "${SIMIO[@]}" "$base.s19" </dev/null >"$base.stdout" 2>"$base.stderr"
         echo "rc=$?" >>"$base.stdout"
         check_diff "$name" "$base.stdout" "${f%.s}.out" && ok
+        # and on the HD6303, which runs 6801 code in other cycle counts
+        # (RT_TIME's loop must take the same on both)
+        "$SIM" -c 6303 "${SIMIO[@]}" "$base.s19" </dev/null >"$base.6303.stdout" 2>"$base.6303.stderr"
+        echo "rc=$?" >>"$base.6303.stdout"
+        check_diff "$name (HD6303)" "$base.6303.stdout" "${f%.s}.out" && ok
     done
     if [ -e "$OUT/rt-hooks.o" ]; then
         if "$AS01" -o "$OUT/rt-example.o" "$ROOT/runtime/example/hooks.s" \
@@ -206,7 +211,7 @@ suite_run() {
     need_tools
     for f in "$ROOT"/tests/run/*.plm; do
         [ -e "$f" ] || continue
-        [ ${#CPUARGS[@]} -gt 0 ] && grep -q 'NOT-6303:' "$f" && continue    # (time)
+        [ ${#CPUARGS[@]} -gt 0 ] && grep -q 'NOT-6303:' "$f" && continue
         name=$SUITE/$(basename "$f" .plm)
         act=$OUT/$SUITE-$(basename "$f" .plm).stdout
         build_and_run "$f" "$act" "$( [ -e "${f%.plm}.in" ] && echo "${f%.plm}.in")" \

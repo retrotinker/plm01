@@ -94,7 +94,7 @@ PL1	JSR	CHKA
 	CLRB			; TIME(0) returns at once
 	BSR	TIMEIT
 	STD	BASE
-	LDAB	#1		; each unit: 6 * RT_TIMEK + 10 = 100 cycles
+	LDAB	#1		; each unit: 5 * RT_TIMEK + 15 = 100 cycles
 	BSR	TIMEIT
 	SUBD	BASE
 	JSR	CHKD

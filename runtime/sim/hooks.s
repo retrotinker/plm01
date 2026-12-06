@@ -16,7 +16,7 @@
 SIM_IO	EQU	$FF00		; sim6801 --io 0xFF00
 RT_STACKTOP	EQU	$FF00		; the stack grows down from $FEFF
 RT_CYCLES100	EQU	100		; TIME: sim6801 counts cycles; 1 MHz E clock
-RT_TIMEK	EQU	(RT_CYCLES100-7)/6	; for RT_TIME: 15, exactly 100 cycles
+RT_TIMEK	FCB	(RT_CYCLES100-13)/5	; for RT_TIME: 17, exactly 100 cycles
 
 ; end of program; B = exit status
 PLM_EXIT	STAB	SIM_IO+2

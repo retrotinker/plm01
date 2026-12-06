@@ -2,8 +2,8 @@
    free-running counter (at $09, reading the high byte latches the low)
    counts E cycles, which sim6801 doesn't simulate.  Two readings in a
    row are 9 cycles apart (STD extended 5, LDD direct 4); TIME(100) adds
-   LDAB 2, JSR 6 and RT_TIME's 10 + 100 units of 88 cycles (RT_CYCLES100
-   89: RT_TIMEK 13, 6 * 13 + 10): 8827, if the emulator counts cycles as
+   LDAB 2, JSR 6 and RT_TIME's 10 + 100 units of 90 cycles (RT_CYCLES100
+   89: RT_TIMEK 15, 5 * 15 + 15): 9027, if the emulator counts cycles as
    the MC6801 data sheet does. */
 TIMING: DO;
 PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
@@ -16,5 +16,5 @@ T1 = FRC;
 CALL TIME(100);
 T2 = FRC;
 CALL PUTDEC(T1 - T0);               /* 9 */
-CALL PUTDEC(T2 - T1);               /* 8827 */
+CALL PUTDEC(T2 - T1);               /* 9027 */
 END TIMING;

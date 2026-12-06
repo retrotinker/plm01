@@ -4,7 +4,8 @@
 Hitachi HD6301/6303. plm01 is a fork of
 [plm09](https://github.com/retrotinker/plm09), a PL/M-80 compiler for the
 6809, made from plm09 0.7.0-3 (commit `c0b93fad8905`), and it is **in
-development**: version 0.6.0 is milestone M6, code for the HD6301/6303.
+development**: version 0.6.1 is milestone M6, code for the HD6301/6303
+(0.6.1: a TIME loop with the same timing on both processors).
 
 - **Done:** the front end, carried over from plm09: lexer (with
   `$INCLUDE`), parser (with LITERALLY substitution) and semantic checks.
@@ -81,7 +82,7 @@ make install    # copy plmc01 to BINDIR (default /usr/local/bin), its man
 `make install BINDIR=~/bin` installs elsewhere; `PREFIX` (BINDIR is
 `$(PREFIX)/bin`, MANDIR `$(PREFIX)/share/man`, DATADIR `$(PREFIX)/share`)
 and `DESTDIR` (for staged installs) work as usual. `plmc01 --version`
-prints its version (0.6.0), and `man plmc01` gives a summary of its
+prints its version (0.6.1), and `man plmc01` gives a summary of its
 options.
 
 **Fedora RPM:** `make rpm` builds `plm01.spec` into `build/rpm` from the

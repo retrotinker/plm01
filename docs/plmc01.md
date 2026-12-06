@@ -18,7 +18,7 @@ programming language of the late 1970s, for the Motorola MC6801/6803 and
 the Hitachi HD6301/6303. plm01 is a fork of
 [plm09](https://github.com/retrotinker/plm09), a PL/M-80 compiler for the
 6809, made from plm09 0.7.0-3 (commit `c0b93fad8905`), and it is **in
-development**: this manual describes version 0.6.0, the end of milestone
+development**: this manual describes version 0.6.1, the end of milestone
 **M6, code for the HD6301/6303**.
 
 **What works at M6.** The front end, carried over from plm09: the lexer
@@ -1456,7 +1456,7 @@ A hooks file is an as01 source file whose symbols are EXPORTed:
 | `RT_STACKTOP` | The initial stack: the stack is the memory below this address (S = `RT_STACKTOP` − 1). The value 0 means "keep the caller's stack". |
 | `PLM_EXIT` | Jumped to when the program ends, with the exit status in B (0 for a normal end). Must not return. |
 | `PLM_HALT` | Jumped to by `HALT`. |
-| `RT_CYCLES100`, `RT_TIMEK` | Only for programs that use `TIME`: CPU (E clock) cycles in 100 microseconds, at least 16, and `RT_TIMEK EQU (RT_CYCLES100-7)/6`, the count `RT_TIME` uses (as01 can't compute with an imported symbol, so the hooks do it). |
+| `RT_CYCLES100`, `RT_TIMEK` | Only for programs that use `TIME`: CPU (E clock) cycles in 100 microseconds, 18 to 1290 (an `EQU`), and `RT_TIMEK`, a byte holding the count `RT_TIME` uses: `RT_TIMEK FCB (RT_CYCLES100-13)/5` (a byte rather than an `EQU`, because as01 needs an absolute value for an 8-bit immediate operand and an imported symbol isn't one). The same formula is right for the MC6801 and the HD6303. |
 | `PLM_SETINT` | Only for programs with INTERRUPT procedures: called at start-up with B = the interrupt number (0 to 4 or 6: the vector at `$FFF0` + 2B; see [INTERRUPT procedures, ENABLE and DISABLE]) and X = the entry routine; it must make that interrupt go to X (with the vectors in ROM, it can do nothing, and the program is built with `--vectors`). May change A, B, X and CC. |
 | each `EXTERNAL` | A label with the procedure's PL/M name in upper case. |
 
@@ -1543,20 +1543,20 @@ preserve):
   procedures, ENABLE and DISABLE]); assembly-language interrupt handlers
   that call `RT_COPY` must do the same. A count of 0 copies nothing, and
   the pointers may wrap around past `$FFFF`.
-* **`RT_TIME`** is a delay loop: for each unit, `LDX #RT_TIMEK`, then
-  `RT_TIMEK` passes of `DEX` / `BNE` (3 + 3 cycles), then `NOP`, `DECB`,
-  `BNE` (2 + 2 + 3), which is 6 × `RT_TIMEK` + 10 cycles with the MC6801's
-  counts. `RT_TIMEK = (RT_CYCLES100-7)/6` is the nearest whole number to
-  (`RT_CYCLES100` − 10) / 6, so a unit is exactly `RT_CYCLES100` cycles
-  whenever `RT_CYCLES100` − 10 is a multiple of 6, as at 1 MHz
-  (`RT_CYCLES100` = 100, `RT_TIMEK` = 15: 100 cycles), and within 3 cycles
-  otherwise. The call adds 10 cycles (`TSTB`, `BEQ`, `RTS`) besides its
-  `JSR`. The HD6301/6303 runs the same loop in 4 × `RT_TIMEK` + 8 cycles
-  (`DEX`, `NOP` and `DECB` take one cycle there), whichever `--cpu` the
-  program was compiled with, so hooks for an HD6303 machine define
-  `RT_TIMEK EQU (RT_CYCLES100-6)/4` instead, the nearest whole number to
-  (`RT_CYCLES100` − 8) / 4. The `sim` hooks are the MC6801's: under
-  `sim6801 -c 6303` a unit of `TIME` is 68 cycles, not 100.
+* **`RT_TIME`** is a delay loop that takes the same cycles on the MC6801
+  and the HD6301/6303, whichever `--cpu` the program was compiled with: it
+  uses only instructions whose counts the two processors share (immediate
+  and extended operands and branches; not `DEX`, `DECB`, `TSTB` or `NOP`,
+  which the HD6303 runs in one cycle). For each unit, `LDAA RT_TIMEK`
+  (extended, 4 cycles), then `RT_TIMEK` passes of `SUBA #1` / `BNE`
+  (2 + 3), then `BRN`, `BRN`, `SUBB #1`, `BNE` (3 + 3 + 2 + 3), which is
+  5 × `RT_TIMEK` + 15 cycles. `RT_TIMEK` is a byte the hooks hold,
+  `(RT_CYCLES100-13)/5`, the nearest whole number to
+  (`RT_CYCLES100` − 15) / 5, so a unit is exactly `RT_CYCLES100` cycles
+  whenever `RT_CYCLES100` is a multiple of 5, as at 1 MHz
+  (`RT_CYCLES100` = 100, `RT_TIMEK` = 17: 100 cycles), and within 2 cycles
+  otherwise. The call adds 10 cycles (`CMPB #0`, `BEQ`, `RTS`) besides
+  its `JSR`. It changes A, B and CC.
 * **`RT_PARITY`** is the PARITY built-in (the 8080's P flag).
 
 ## The hooks provided
@@ -1803,8 +1803,8 @@ EXEC
   program masks them again. The procedure must clear the timer's flag
   (for the overflow: read TCSR, then the counter at `$09`).
 * **TIME:** `RT_CYCLES100` is 89, for the E clock of 0.894886 MHz (the
-  3.579545 MHz crystal divided by 4); `TIME(n)` waits n units of 88
-  cycles, 98.3 µs each.
+  3.579545 MHz crystal divided by 4); `TIME(n)` waits n units of 90
+  cycles, 100.6 µs each.
 
 For example, `contrib/hello.plm` (which prints 1, 4, 9, 16, 25 and `!`
 with `PUTDEC` and `PUTCH`), run in XRoar with `-run`, leaves this
@@ -2486,7 +2486,7 @@ listing has each statement's source line as a comment before its code.
 
 | Suite | What it checks |
 |---|---|
-| `rt` | the runtime routines and the sim6801 hooks, called from 6801 assembly (`tests/rt/`), assembled by as01, linked by ld01 at `$0100` and run in `sim6801 --io 0xFF00`, with hand-checked results: `RT_MUL16` and `RT_DIV16` against a table of edge cases, `RT_COPY`, `RT_PARITY`, `RT_TIME`'s delay to the cycle (with the I/O block's cycle counter), the hooks used through `crtplm.o` as compiled code uses them, and `PLM_SETINT` (every interrupt number's vector, and IRQ and NMI with the simulator's interrupts); and the `runtime/example` template must assemble and link |
+| `rt` | the runtime routines and the sim6801 hooks, called from 6801 assembly (`tests/rt/`), assembled by as01, linked by ld01 at `$0100` and run in `sim6801 --io 0xFF00` and again in `sim6801 -c 6303 --io 0xFF00`, with hand-checked results: `RT_MUL16` and `RT_DIV16` against a table of edge cases, `RT_COPY`, `RT_PARITY`, `RT_TIME`'s delay to the cycle (with the I/O block's cycle counter), the hooks used through `crtplm.o` as compiled code uses them, and `PLM_SETINT` (every interrupt number's vector, and IRQ and NMI with the simulator's interrupts); and the `runtime/example` template must assemble and link |
 | `man` | the man page `docs/man/plmc01.1` formats without groff warnings and names every option `plmc01 --help` lists |
 | `lex`, `parse` | `--tokens` and `--ast` output for every number form, every keyword, precedence, dangling `ELSE` and nested procedures, against golden files (4 and 16 programs) |
 | `err` | 207 programs that must fail, each with the expected message and position (or, for `opt_cpu_bad`, the usage error) |
@@ -2495,7 +2495,7 @@ listing has each statement's source line as a comment before its code.
 | `mc10` | the MC-10 hooks in sim6801 (`--rom 0xE000`), with `tests/mc10/fakerom.s`, a stand-in for the ROM loaded after the program: the ROM routines the hooks call (writing to the I/O block, CR unchanged), its vectors through RAM at `$4200`, and a fake `EXEC` that calls the program on a BASIC-like stack and checks that it comes back with that stack, BASIC's RAM vectors put back and interrupts masked (exit status 99, 98 or 97 if not). It runs `tests/mc10/X.plm` with `X.out` (CR newlines; `X.in`, `X.rc`), linked at `$5000`: `CLS`, `PUTCH`, `PUTDEC`, `GETCH`, `HALT` deep in calls, `EXIT`, the built-ins, IRQ and NMI procedures through the RAM vectors; then the `run` programs that need no options or input (33; a `NOT-MC10:` line excludes `intvec` and `bitops`), with their newlines made CR; then `tests/mc10/obj`, two modules linked at `$6000` |
 | `xroar-mc10`, `xroar-alice` | the `tests/mc10` programs that have an `X.screen` file, and `tests/mc10/obj`, as cassette files on an emulated MC-10 or Alice with its real ROM (XRoar; `$MC10_ROM`, `$ALICE_ROM`: the ROM file or MAME's zip, by default `/usr/share/mame/roms/mc10.zip` and `alice.zip`; skipped without XRoar or the ROM). XRoar's `-run` attaches each and types `CLOADM:EXEC`, then `X.keys` if there is one; when the program has returned to BASIC, XRoar takes a snapshot, and `tools/mc10_screen.py` decodes the text screen for comparison with `X.screen`. Besides the sim6801 programs' screens, `tof` (a timer overflow INTERRUPT procedure) and `time` (`TIME(100)` timed with the 6803's free-running counter) run only here |
 | `fuzz` | 200 random programs (`make fuzz-test N=...` for another number) from `tests/gen/exprgen.c`, which writes expressions over BYTE and ADDRESS variables, arrays, structures and BASED variables, conversions, the built-ins and the flags, iterative DO and DO CASE, and computes the expected output with its own C model of PL/M-80's rules; half of them run inside a REENTRANT procedure, with the scalars on the stack, and two out of three of those behind a 236- or 300-byte array, so that the scalars are partly or wholly out of an indexed offset's reach |
-| `run6303`, `obj6303`, `fuzz6303` | the `run`, `obj` and `fuzz` programs compiled with `--cpu 6303` and run in `sim6801 -c 6303 --io 0xFF00`, with the same expected output (`make fuzz6303-test N=...`); a `NOT-6303:` line leaves a run program out (only `time`: the sim hooks' `RT_TIMEK` is the MC6801's), and an `HD6301-USES:` line lists instructions its code must contain (`bitops`: `XGDX AIM OIM EIM TIM`) |
+| `run6303`, `obj6303`, `fuzz6303` | the `run`, `obj` and `fuzz` programs compiled with `--cpu 6303` and run in `sim6801 -c 6303 --io 0xFF00`, with the same expected output (`make fuzz6303-test N=...`); a `NOT-6303:` line leaves a run program out (none has one), and an `HD6301-USES:` line lists instructions its code must contain (`bitops`: `XGDX AIM OIM EIM TIM`) |
 
 Any as01 or ld01 message (a warning) fails a test. `rt`, `run`, `obj`,
 `mc10`, `fuzz` and the three 6303 suites need mc6801-tools (as01, ld01, objcopy01) and sim6801,
@@ -2506,7 +2506,7 @@ python3 and groff:
 ```
 $ make test
 ...
-rt: 5 passed, 0 failed
+rt: 9 passed, 0 failed
 man: 1 passed, 0 failed
 lex: 4 passed, 0 failed
 parse: 16 passed, 0 failed
@@ -2517,7 +2517,7 @@ mc10: 39 passed, 0 failed
 xroar-mc10: 7 passed, 0 failed
 xroar-alice: 7 passed, 0 failed
 fuzz: 200 passed, 0 failed
-run6303: 41 passed, 0 failed
+run6303: 42 passed, 0 failed
 obj6303: 2 passed, 0 failed
 fuzz6303: 200 passed, 0 failed
 ```

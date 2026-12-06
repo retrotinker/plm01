@@ -28,7 +28,7 @@
 ; A 4.9152 MHz crystal: E = 1.2288 MHz, and E/128 is 9600 baud.
 RT_STACKTOP	EQU	$8000		; the stack grows down from $7FFF (top of RAM)
 RT_CYCLES100	EQU	123		; TIME: E clock cycles in 100 us (1.2288 MHz)
-RT_TIMEK	EQU	(RT_CYCLES100-7)/6	; for RT_TIME
+RT_TIMEK	FCB	(RT_CYCLES100-13)/5	; for RT_TIME: 22, a unit of 125 cycles
 SCI_RMCR	EQU	$10		; rate and mode control
 SCI_TRCSR	EQU	$11		; transmit/receive control and status
 SCI_RDR	EQU	$12		; receive data

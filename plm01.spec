@@ -1,5 +1,5 @@
 Name:           plm01
-Version:        0.6.0
+Version:        0.6.1
 Release:        1%{?dist}
 Summary:        PL/M-80 compiler for the Motorola 6801 (in development)
 
@@ -110,6 +110,13 @@ make WERROR= rt-test man-test lex-test parse-test err-test run-test obj-test mc1
 %doc docs/plmc01.pdf
 
 %changelog
+* Sun Dec 06 2026 John W. Linville <linville@tuxdriver.com> - 0.6.1-1
+- RT_TIME's loop takes the same cycles on the MC6801 and the HD6301/6303
+  (5 * RT_TIMEK + 15 a unit), so one set of hooks times TIME right on
+  both; RT_TIMEK is now a byte in the hooks, FCB (RT_CYCLES100-13)/5
+  (hooks written for 0.6.0 must change their RT_TIMEK EQU)
+- The rt suite runs on both processors; run6303 includes the time test
+
 * Sun Dec 06 2026 John W. Linville <linville@tuxdriver.com> - 0.6.0-1
 - Milestone M6: plmc01 --cpu 6303 (or 6301) writes code for the Hitachi
   HD6301/6303, with its CPU directive for as01: XGDX where D and X trade
