@@ -1,23 +1,5 @@
 plm01: the milestones still to do (docs/DESIGN.md has the table)
 
-- M4: procedures, REENTRANT frames (no Y: TSX-based), programs of
-  several modules (obj suite, contrib/obj), INTERRUPT procedures with the
-  6801's interrupts and vector table (sema's INTERRUPT numbers), and
-  --vectors with a new runtime/vectors.ld for ld01
-  - remove codegen's check_not_yet(), the err tests m4_* and the
-    "/* M4: ... */" lines of the run tests (reentrant, public, memory,
-    interrupt, org) and err/opt_vectors_nonmain; the fuzz suite without
-    exprgen -n; make test with the obj suite (chain passes at M3)
-  - REENTRANT frames reached as TSX / off+depth,X (codegen's depth);
-    frames over 255 bytes; the REENTRANT PUBLIC entry; MOVE and EXTERNAL
-    calls from a frame
-  - INTERRUPT entries: save RT_CC/RT_RES (and RT_COPY's words), CLI
-    before HALT and after a CALL of an interrupt procedure
-  - renumber INTERRUPT for the 6801 (IRQ, NMI, the on-chip timer and SCI
-    interrupts) and PLM_SETINT in runtime/sim and runtime/example with it
-    (M2 keeps plm09's 0 IRQ / 2 NMI, ignores 1)
-  - RT_COPY isn't reentrant (RT_CDST, RT_CSRC, RT_CEND in .BSS): save
-    them in interrupt entries that can MOVE, or document the limit
 - M5: MC-10 (with the 16K RAM pack) and Alice targets: ROM vectors,
   .c10 cassette files via objcopy01, a stand-in ROM in sim6801, screen
   tests under XRoar
@@ -31,6 +13,13 @@ plm01: the milestones still to do (docs/DESIGN.md has the table)
   (https://files.support.epson.com/pdf/hx20__/hx20__u1.pdf)
   (https://www.cryptomuseum.com/pc/epson/hx20/files/HX20_tech.pdf)
 - later: codegen "B", a pool of temporaries, as an optimization
+  - REENTRANT frames keep declaration order (aliases may span several
+    variables), so scalars after a big array are past TSX's 255-byte
+    reach and cost a computed X each time: lay out scalars first when no
+    alias needs the order
+  - interrupt entries save RT_COPY's words whenever the procedure calls
+    any EXTERNAL procedure (hooks included), since it might be another
+    module's MOVE
   - M3 leaves size alone beyond plm09's shortcuts: e.g. a commutative
     operator still pushes a simple left operand's partner (TOTAL + I
     pushes I); uninitialized variables are zeros in the image (.DATA),

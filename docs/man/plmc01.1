@@ -21,14 +21,18 @@ compiles a PL/M-80 program, or one module of a program, for the
 Motorola MC6801/6803 and Hitachi HD6301/6303.
 plm01 is a fork of plm09, a PL/M-80 compiler for the 6809, and is in
 development.
-This page describes version 0.3.0, the end of milestone M3: the output is
+This page describes version 0.4.0, the end of milestone M4: the output is
 MC6801 assembly language for mc6801-tools' as01, an object module that
 ld01 links with the runtime library and the hooks (see
 .BR FILES ).
-REENTRANT and INTERRUPT procedures and
-.B \-\-vectors
-are rejected until milestone M4; the targets (the MC-10 and Alice, the
-Psion Organiser II and the Epson HX-20) come in later milestones.
+The targets (the MC-10 and Alice, the Psion Organiser II and the Epson
+HX-20) come in later milestones.
+.PP
+INTERRUPT
+.I n
+is the 6801's interrupt whose vector is at $FFF0 + 2\fIn\fP:
+0 SCI, 1 timer overflow, 2 output compare, 3 input capture, 4 IRQ and
+6 NMI (plm09's 6809 numbers were 0 IRQ, 1 FIRQ, 2 NMI).
 .PP
 plmc01 implements PL/M-80 as described in Intel's
 .I PL/M-80 Programming Manual
@@ -73,8 +77,11 @@ Also emit the vector table, $FFF0 to $FFFF: the reset vector, and the
 vectors of any INTERRUPT procedures, for programs that run from ROM or
 straight from reset.
 Only for the main module.
-Not yet: version 0.3.0 stops with an error; milestone M4 brings the
-6801's table.
+Link the program with the ld01 script
+.I runtime/vectors.ld
+(see
+.BR EXAMPLES ),
+which puts the table at $FFF0.
 .TP
 .B \-\-tokens
 Print the program's tokens and stop.
@@ -133,6 +140,11 @@ from that directory.
 .TP
 .I runtime/example/hooks.s
 a template of hooks for real hardware, on the 6801's serial interface.
+.TP
+.I runtime/vectors.ld
+the ld01 script for programs compiled with
+.BR \-\-vectors ,
+which places the vector table at $FFF0 and writes S-records.
 .SH EXIT STATUS
 .TP
 .B 0
@@ -154,6 +166,19 @@ as01 \-o prog.o prog.s
 ld01 \-T0x0100 \-Lruntime \-Lruntime/sim \-o prog.aout \-Cplm prog.o \-lhooks \-lplm
 objcopy01 \-O srec prog.aout prog.s19
 sim6801 \-\-io 0xFF00 prog.s19
+.EE
+.RE
+.PP
+Compile a program with its vector table, link it with
+.I runtime/vectors.ld
+straight to S-records, and run it from the reset vector:
+.PP
+.RS
+.EX
+plmc01 \-\-vectors \-o prog.s prog.plm
+as01 \-o prog.o prog.s
+ld01 \-T0x0100 \-Sruntime/vectors.ld \-Lruntime \-Lruntime/sim \-o prog.s19 \-Cplm prog.o \-lhooks \-lplm
+sim6801 \-\-io 0xFF00 \-\-reset prog.s19
 .EE
 .RE
 .PP
