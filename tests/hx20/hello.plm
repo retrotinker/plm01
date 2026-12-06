@@ -1,0 +1,23 @@
+/* CLS, PUTCH (LF sent as CR LF) and PUTDEC through the HX-20's DSPSCR
+   (the virtual screen), and EXIT: back to BASIC (or the monitor, which
+   shows it in B) with the exit status, 42.  On the LCD (20 characters,
+   4 lines) all four lines show. */
+HELLO: DO;
+PUTCH: PROCEDURE (C) EXTERNAL; DECLARE C BYTE; END PUTCH;
+PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
+CLS: PROCEDURE EXTERNAL; END CLS;
+EXIT: PROCEDURE (CODE) EXTERNAL; DECLARE CODE BYTE; END EXIT;
+DECLARE MSG (*) BYTE DATA ('PL/M ON AN HX-20');
+DECLARE I BYTE;
+CALL CLS;
+CALL PUTDEC(0);
+CALL PUTDEC(65535);
+DO I = 0 TO LAST(MSG);
+    CALL PUTCH(MSG(I));
+END;
+CALL PUTCH(10);
+CALL PUTCH('a');                    /* lower case */
+CALL PUTCH('z');
+CALL PUTCH('!');
+CALL EXIT(42);
+END HELLO;

@@ -14,6 +14,8 @@ PLMC_OBJS := $(PLMC_SRCS:src/%.c=$(BUILD)/src/%.o)
 PLMC := $(BUILD)/plmc01
 # plmob3 makes Psion Organiser II OB3 files of programs (tools/plmob3.c)
 PLMOB3 := $(BUILD)/plmob3
+# plmhx20 makes Epson HX-20 cassette recordings of programs (tools/plmhx20.c)
+PLMHX20 := $(BUILD)/plmhx20
 
 # the tests run programs in sim6801 (https://github.com/retrotinker/sim6801)
 SIM6801   ?= sim6801
@@ -31,7 +33,7 @@ PREFIX ?= /usr/local
 BINDIR ?= $(PREFIX)/bin
 MANDIR ?= $(PREFIX)/share/man
 DATADIR ?= $(PREFIX)/share
-MANPAGES := docs/man/plmc01.1 docs/man/plmob3.1
+MANPAGES := docs/man/plmc01.1 docs/man/plmob3.1 docs/man/plmhx20.1
 
 # The runtime for ld01, built in place so that -Lruntime -Lruntime/TARGET
 # finds it in the source tree as in the installed one: crtplm.o (the
@@ -40,18 +42,19 @@ MANPAGES := docs/man/plmc01.1 docs/man/plmob3.1
 # (runtime/example/hooks.s is a template, assembled by the rt suite but
 # not made a library: it is linked as an object in place of -lhooks.)
 # mc10 is the Tandy MC-10's and the Matra Alice's (Micro Color BASIC),
-# psion the Psion Organiser II XP's (with its ld01 script, psion.ld).
+# psion the Psion Organiser II XP's (with its ld01 script, psion.ld), hx20
+# the Epson HX-20's (with its ld01 script, hx20.ld).
 RT_MODULES := mul16 div16 copy time parity
 RT_LIB_OBJS := $(RT_MODULES:%=runtime/%.o)
-HOOK_TARGETS := sim mc10 psion
+HOOK_TARGETS := sim mc10 psion hx20
 HOOK_LIBS := $(HOOK_TARGETS:%=runtime/%/libhooks.a)
 RUNTIME_LIBS := runtime/crtplm.o runtime/libplm.a $(HOOK_LIBS)
 
 N ?= 200
 
-.PHONY: all runtime install rpm srpm docs test man-test rt-test lex-test parse-test err-test run-test obj-test mc10-test xroar-mc10-test xroar-alice-test psion-test mame-psionxp-test fuzz-test run6303-test obj6303-test fuzz6303-test run clean
+.PHONY: all runtime install rpm srpm docs test man-test rt-test lex-test parse-test err-test run-test obj-test mc10-test xroar-mc10-test xroar-alice-test psion-test mame-psionxp-test hx20-test fuzz-test run6303-test obj6303-test fuzz6303-test run clean
 
-all: $(PLMC) $(PLMOB3) runtime
+all: $(PLMC) $(PLMOB3) $(PLMHX20) runtime
 
 runtime: $(RUNTIME_LIBS)
 
@@ -77,6 +80,9 @@ $(PLMC): $(PLMC_OBJS)
 $(PLMOB3): tools/plmob3.c Makefile | $(BUILD)/src
 	$(CC) $(ALL_CFLAGS) $(LDFLAGS) -o $@ $<
 
+$(PLMHX20): tools/plmhx20.c Makefile | $(BUILD)/src
+	$(CC) $(ALL_CFLAGS) $(LDFLAGS) -o $@ $<
+
 $(BUILD)/src/%.o: src/%.c | $(BUILD)/src
 	$(CC) $(ALL_CFLAGS) -MMD -MP -c -o $@ $<
 
@@ -88,16 +94,17 @@ $(BUILD)/src:
 # plmc01 prints VERSION (--version), so it is rebuilt when it changes
 $(BUILD)/src/main.o: Makefile
 
-# install plmc01 and plmob3 in BINDIR (default $(PREFIX)/bin, PREFIX
-# default /usr/local), their man pages in MANDIR/man1 (default
+# install plmc01, plmob3 and plmhx20 in BINDIR (default $(PREFIX)/bin,
+# PREFIX default /usr/local), their man pages in MANDIR/man1 (default
 # $(PREFIX)/share/man) and the runtime in DATADIR/plm01/runtime (default
 # $(PREFIX)/share): the libraries with their sources (each HOOK_TARGETS
-# directory, with runtime/psion's ld01 script psion.ld), runtime/
+# directory, with the ld01 scripts runtime/psion/psion.ld and
+# runtime/hx20/hx20.ld), runtime/
 # vectors.ld (the ld01 script for --vectors programs) and runtime/example's
 # template; DESTDIR prefixes them all for staged installs.
 install: all
 	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(MANDIR)/man1
-	install -m 755 $(PLMC) $(PLMOB3) $(DESTDIR)$(BINDIR)
+	install -m 755 $(PLMC) $(PLMOB3) $(PLMHX20) $(DESTDIR)$(BINDIR)
 	install -m 644 $(MANPAGES) $(DESTDIR)$(MANDIR)/man1
 	install -d $(DESTDIR)$(DATADIR)/plm01/runtime
 	install -m 644 runtime/*.s runtime/crtplm.o runtime/libplm.a runtime/vectors.ld \
@@ -143,16 +150,16 @@ srpm: $(TARBALL) $(DOCPATCH)
 
 .FORCE:
 
-# every suite: rt, run, obj, mc10, psion and fuzz use mc6801-tools and
-# sim6801 (run6303, obj6303 and fuzz6303 too, compiling with --cpu 6303;
-# psion also plmob3 and python3), man, lex, parse and err only plmc01,
-# plmob3, python3 and groff; xroar-mc10 and xroar-alice also XRoar and
-# the machine's ROM (MC10_ROM, ALICE_ROM), mame-psionxp MAME and the
-# Psion Organiser II XP's ROM set (PSION_ROMS), and they skip themselves
-# without
-test: rt-test man-test lex-test parse-test err-test run-test obj-test mc10-test xroar-mc10-test xroar-alice-test psion-test mame-psionxp-test fuzz-test run6303-test obj6303-test fuzz6303-test
+# every suite: rt, run, obj, mc10, psion, hx20 and fuzz use mc6801-tools
+# and sim6801 (run6303, obj6303 and fuzz6303 too, compiling with --cpu
+# 6303; psion also plmob3 and python3, hx20 plmhx20 and python3), man,
+# lex, parse and err only plmc01, plmob3, plmhx20, python3 and groff;
+# xroar-mc10 and xroar-alice also XRoar and the machine's ROM (MC10_ROM,
+# ALICE_ROM), mame-psionxp MAME and the Psion Organiser II XP's ROM set
+# (PSION_ROMS), and they skip themselves without
+test: rt-test man-test lex-test parse-test err-test run-test obj-test mc10-test xroar-mc10-test xroar-alice-test psion-test mame-psionxp-test hx20-test fuzz-test run6303-test obj6303-test fuzz6303-test
 
-man-test lex-test parse-test err-test rt-test run-test obj-test mc10-test xroar-mc10-test xroar-alice-test psion-test mame-psionxp-test run6303-test obj6303-test: all
+man-test lex-test parse-test err-test rt-test run-test obj-test mc10-test xroar-mc10-test xroar-alice-test psion-test mame-psionxp-test hx20-test run6303-test obj6303-test: all
 	tests/run_tests.sh $(@:-test=)
 
 fuzz-test fuzz6303-test: all

@@ -6,7 +6,8 @@
    with computed stack pointers.  Each check prints 1 if it holds.
    Expected values in comments.  (The PLMOB3ARGS line is for the psion
    suite: FAR recurses six levels deep through frames of some 360 bytes,
-   about 2K of stack, far more than plmob3's default of 256 bytes.) */
+   about 2K of stack, far more than plmob3's default of 256 bytes.)
+   NOT-HX20: far more than the 512 bytes the HX-20 hooks' stack has. */
 BIGF: DO;
 PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
 DECLARE (G, H) ADDRESS, GB BYTE;

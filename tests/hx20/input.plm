@@ -1,0 +1,19 @@
+/* GETCH through KEYIN: echoes the keys up to RETURN (13), then their
+   count; KEYIN's 2-byte codes (a PF key: $FE and a second byte; the
+   fake ROM's input byte 1) are skipped.  The input is "AB<PF1>C",
+   RETURN, "Z": the program reads no further. */
+INPUT: DO;
+PUTCH: PROCEDURE (C) EXTERNAL; DECLARE C BYTE; END PUTCH;
+PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
+GETCH: PROCEDURE BYTE EXTERNAL; END GETCH;
+DECLARE (C, N) BYTE;
+N = 0;
+C = GETCH;
+DO WHILE C <> 13;
+    CALL PUTCH(C);
+    N = N + 1;
+    C = GETCH;
+END;
+CALL PUTCH(10);
+CALL PUTDEC(N);                     /* 3 */
+END INPUT;

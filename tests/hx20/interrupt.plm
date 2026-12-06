@@ -1,0 +1,47 @@
+/* INTERRUPT procedures with the HX-20 hooks: PLM_SETINT points the RAM
+   vectors at $0109 + 3n (a JMP each) at the handlers, and PLM_EXIT puts
+   them back (the fake ROM checks).  NMI (6) is raised by sim6801's I/O
+   block, through the fake ROM's vector; ICF (3) is installed but never
+   raised; IRQ1 (4) is the operating system's (its clock and keyboard),
+   so its procedure isn't installed, and the operating system's IRQ1
+   (the fake ROM's timer) keeps running through the program.  Expected
+   values in comments. */
+INTS: DO;
+PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
+DECLARE INTSET BYTE AT (0FF06H);    /* write: assert lines */
+DECLARE INTCLR BYTE AT (0FF07H);    /* write: release lines */
+DECLARE ICFJ BYTE AT (0112H), ICFV ADDRESS AT (0113H);
+DECLARE IRQJ BYTE AT (0115H), IRQV ADDRESS AT (0116H);
+DECLARE NMIJ BYTE AT (011BH);
+DECLARE (NMIS, CAPS, IRQS) BYTE, I ADDRESS;
+
+NONMASK: PROCEDURE INTERRUPT 6;
+    INTCLR = 4;
+    NMIS = NMIS + 1;
+END NONMASK;
+
+CAPTURE: PROCEDURE INTERRUPT 3;
+    CAPS = CAPS + 1;
+END CAPTURE;
+
+CLOCK: PROCEDURE INTERRUPT 4;
+    IRQS = IRQS + 1;
+END CLOCK;
+
+CALL PUTDEC(NMIJ);                  /* 126: JMP */
+CALL PUTDEC(ICFJ);                  /* 126 */
+CALL PUTDEC(ICFV = .CAPTURE);       /* 0: the JMP goes to RT_INT3 */
+CALL PUTDEC(IRQJ);                  /* 126: the operating system's */
+CALL PUTDEC(IRQV = .CLOCK);         /* 0 */
+INTSET = 4;                         /* NMI */
+CALL PUTDEC(NMIS);                  /* 1 */
+DISABLE;
+INTSET = 4;                         /* masked or not */
+CALL PUTDEC(NMIS);                  /* 2 */
+ENABLE;
+DO I = 1 TO 2000;                   /* the operating system's IRQ1s */
+END;
+CALL PUTDEC(IRQS);                  /* 0 */
+CALL PUTDEC(CAPS);                  /* 0 */
+DISABLE;
+END INTS;                           /* PLM_EXIT enables them again */

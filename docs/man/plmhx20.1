@@ -1,0 +1,180 @@
+.TH PLMHX20 1 2026-12-06 plm01 "plm01 Manual"
+.SH NAME
+plmhx20 \- make a PL/M program a cassette recording for the Epson HX-20
+.SH SYNOPSIS
+.B plmhx20
+.RB [ \-o
+.IR file.wav ]
+.RB [ \-n
+.IR name [. ext ]]
+.RB [ \-l ]
+.RB [ \-q ]
+.I prog.s19
+.SH DESCRIPTION
+.B plmhx20
+turns a program compiled by
+.BR plmc01 (1)
+for the Epson HX-20 into a recording for the HX-20's external audio
+cassette interface: a WAV file (8-bit mono PCM at 44100 Hz) that,
+played into the HX-20's EAR input, BASIC's
+.B LOADM
+(or the monitor's
+.B R
+command) loads into memory, as if the monitor's
+.B W
+command had saved it.
+.PP
+The program must be linked by ld01 with the runtime and the HX-20 hooks,
+using the ld01 script
+.IR runtime/hx20/hx20.ld ,
+which writes S-records covering everything the program occupies (its
+\&.BSS too), at $0C40 or above: below it is the hooks' stack,
+$0A40\(en$0C3F (see
+.BR FILES ).
+.PP
+The recording is a cassette file of the HX-20's format: a header block
+with the file's name and type, data blocks of 256 bytes holding the
+program in the binary load module format (records of up to 64 bytes
+with their address and a checksum, and a last record with the entry
+point), and an EOF block, each recorded twice, with the gaps the ROM
+writes between them.
+The file type's fourth byte is 02, which marks a machine-language file
+(BASIC's
+.B LOADM
+loads only those).
+The header's date and time are the current ones, or those of
+.B SOURCE_DATE_EPOCH
+(in UTC) if it is set.
+.PP
+Unless
+.B \-q
+is given,
+.B plmhx20
+prints the file's name, the program's addresses and entry point, and
+the lowest
+.B MEMSET
+address under which BASIC's
+.B LOADM
+loads it, for example
+.PP
+.RS
+.EX
+PROG.BIN: $0C40\-$0DE0, entry $0C40; MEMSET &H0DE1 or above
+.EE
+.RE
+.SH OPTIONS
+.TP
+.BI \-o " file"
+Write the recording to
+.I file
+(default: the file's name in lower case with
+.IR .wav ,
+in the current directory).
+.TP
+.BI \-n " name\fR[\fP.ext\fR]\fP"
+The file's name on the tape, up to 8 letters and digits, and its type,
+up to 3 (made upper case; default type
+.BR BIN ).
+The default name comes from
+.IR prog.s19 's,
+without its directory and extension.
+.TP
+.B \-l
+Long gaps between the data blocks (125 bytes, about 1 s), where a tape
+recorder under the HX-20's remote control may stop, as the header then
+says; by default the short gaps (15 bytes) the monitor's
+.B W
+command writes.
+.TP
+.B \-q
+Don't print the addresses and the
+.B MEMSET
+address.
+.TP
+.BR \-h ", " \-\-help
+Print a usage summary and exit.
+.TP
+.B \-\-version
+Print the version and exit.
+.SH DIAGNOSTICS
+Errors are printed as
+.IP
+.BI "plmhx20: " message
+.PP
+and the recording isn't written (or is left incomplete).
+.SH EXIT STATUS
+.TP
+.B 0
+The recording was written, or the usage or version printed.
+.TP
+.B 1
+An error: a file that couldn't be read or written, S-records that are
+bad, a program below $0C40 or past the 16K RAM ($3FFF), an entry point
+outside the program, a bad name, or a usage error.
+.SH FILES
+.\" installed-paths
+.\" The HX-20 hooks and the ld01 script are installed in
+.\" .IR @RUNTIME@/hx20 :
+.\" source-paths
+The HX-20 hooks and the ld01 script are in the plm01 source tree's
+.I runtime/hx20
+directory (installed by
+.B make install
+in
+.IR DATADIR/plm01/runtime/hx20 ):
+.\" /source-paths
+.TP
+.I runtime/hx20/libhooks.a
+the hooks for the HX-20 (the virtual screen through the ROM's DSPSCR,
+the keyboard through KEYIN, a stack of the program's own, $0A40\(en$0C3F,
+a return to BASIC or the monitor), linked by
+.B \-lhooks
+from that directory.
+.TP
+.I runtime/hx20/hx20.ld
+the ld01 script: ld01's default layout, with .BSS written as zeros, and
+S-records for output.
+.SH EXAMPLES
+Compile a program for the HX-20's HD6301, link it at $0C40, and make
+it file PROG.BIN in
+.IR prog.wav :
+.PP
+.RS
+.EX
+plmc01 \-\-cpu 6303 \-o prog.s prog.plm
+as01 \-o prog.o prog.s
+ld01 \-T0x0C40 \-Sruntime/hx20/hx20.ld \-Lruntime \-Lruntime/hx20 \-o prog.s19 \-Cplm prog.o \-lhooks \-lplm
+plmhx20 \-o prog.wav prog.s19
+.EE
+.RE
+.PP
+On the HX-20, in BASIC (2 on the menu), reserve the memory with the
+.B MEMSET
+address
+.B plmhx20
+printed, then load and run the program while
+.I prog.wav
+plays into the EAR input:
+.PP
+.RS
+.EX
+MEMSET &H0DE1
+LOADM "CAS1:PROG.BIN",R
+.EE
+.RE
+.PP
+The program returns to BASIC when it ends;
+.B EXEC &H0C40
+runs it again.
+.SH SEE ALSO
+The plmc01 manual's chapter "Running on an Epson HX-20",
+.I docs/plmc01.pdf
+in the plm01 source tree (in the plm01-doc package,
+.IR /usr/share/doc/plm01-doc/plmc01.pdf ).
+.PP
+.BR plmc01 (1),
+.BR as01 (1),
+.BR ld01 (1)
+.PP
+The Epson HX-20 Software Reference Manual, chapters 6 ("Cassette
+input/output") and 9 ("Load module").

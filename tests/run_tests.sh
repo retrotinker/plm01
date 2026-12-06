@@ -586,11 +586,101 @@ suite_mame_psionxp() {
     done
 }
 
+# The Epson HX-20 hooks (runtime/hx20) and plmhx20 in sim6801 (-c 6303),
+# against tests/hx20/fakerom.s, a stand-in for the HX-20's ROM: its fake
+# BASIC calls the program as LOADM ,R does, with interrupts enabled and
+# sim6801's timer raising IRQ1 (the operating system's) every 541
+# instructions, and checks the stack pointer, the interrupt mask, the
+# RAM vectors and BASIC's work area when the program returns (exit
+# statuses 99, 97, 98, 96); DSPSCR writes A to the output, KEYIN reads
+# the input (exit status 91 at its end).  Each program is compiled with
+# --cpu 6303, linked with runtime/hx20/hx20.ld (at $0C40 unless noted),
+# made a cassette recording (a WAV file, the tape file T.BIN) by plmhx20,
+# which tests/hx20/castool.py decodes and checks against the documented
+# format, the S-records and plmhx20's options (one test), then the
+# program castool.py decodes from the recording is run with the fake ROM
+# (another): tests/hx20/X.plm with X.out (the output as DSPSCR gets it:
+# PUTCH sends LF as CR LF, CLS is FF; + X.in, X.rc); then the run
+# programs that need no options (no PLMCARGS, LDARGS or SIMARGS), no
+# input (GETCH waits for a key) and have no "NOT-HX20:" line, with
+# X.out's LF made CR LF; then the obj programs, linked at $2000 and
+# recorded with plmhx20 -l (long gaps).
+hx20_test() {   # $1 = name, $2 = base, $3 = address (hex), $4 = plmhx20 option, then the sources, --, the input, expected output, rc
+    local name=$1 base=$2 addr=$3 opt=$4 f m objs=() srcs=() gaps=S
+    shift 4
+    while [ "$1" != -- ]; do srcs+=("$1"); shift; done
+    shift
+    for f in "${srcs[@]}"; do
+        m=$base-$(basename "$f" .plm)
+        [ ${#srcs[@]} -eq 1 ] && m=$base
+        compile_plm "$f" "$m" || { bad "$name" "build failed on $(basename "$f")"; return; }
+        objs+=("$m.o")
+    done
+    "$LD01" -T"0x$addr" -S"$ROOT/runtime/hx20/hx20.ld" -L"$ROOT/runtime" -L"$ROOT/runtime/hx20" \
+        -o "$base.s19" -Cplm "${objs[@]}" -lhooks -lplm >"$base.ld.err" 2>&1 && [ ! -s "$base.ld.err" ] ||
+        { bad "$name" "link failed"; cat "$base.ld.err"; return; }
+    [ "$opt" = -l ] && gaps=L
+    # shellcheck disable=SC2086
+    "$BUILD/plmhx20" -q $opt -n T -o "$base.wav" "$base.s19" >"$base.wav.err" 2>&1 ||
+        { bad "$name" "plmhx20 failed"; cat "$base.wav.err"; return; }
+    python3 -I "$ROOT/tests/hx20/castool.py" check "$base.wav" "$base.s19" T BIN $gaps >"$base.check" 2>&1 ||
+        { bad "$name" "the recording's check failed"; cat "$base.check"; return; }
+    ok
+    python3 -I "$ROOT/tests/hx20/castool.py" srec "$base.wav" >"$base.tape.s19" 2>"$base.tape.err" ||
+        { bad "$name" "castool.py srec failed"; cat "$base.tape.err"; return; }
+    "$LD01" -S"$ROOT/tests/hx20/fakerom.ld" -A PROG="0x$addr" -o "$base.rom.s19" "$OUT/hx20-fakerom.o" \
+        >"$base.rom.err" 2>&1 && [ ! -s "$base.rom.err" ] ||
+        { bad "$name" "the fake ROM's link failed"; cat "$base.rom.err"; return; }
+    "$SIM" "${SIMIO[@]}" --rom 0x8000 "$base.tape.s19" "$base.rom.s19" <"$1" >"$base.stdout" 2>"$base.sim.err"
+    echo "rc=$?" >>"$base.stdout"
+    { cat "$2"; echo "rc=$3"; } >"$base.expected"
+    check_diff "$name" "$base.stdout" "$base.expected" && ok
+}
+
+crlf() {        # $1 with LF made CR LF, into $2
+    python3 -I -c 'import sys; d=open(sys.argv[1],"rb").read(); open(sys.argv[2],"wb").write(d.replace(b"\n", b"\r\n"))' "$1" "$2"
+}
+
+suite_hx20() {
+    local f name base in d
+    cpu_6303
+    need_tools
+    "$AS01" -o "$OUT/hx20-fakerom.o" "$ROOT/tests/hx20/fakerom.s" >"$OUT/hx20-fakerom.err" 2>&1 &&
+        [ ! -s "$OUT/hx20-fakerom.err" ] || { bad hx20/fakerom "as01 failed"; cat "$OUT/hx20-fakerom.err"; return; }
+    for f in "$ROOT"/tests/hx20/*.plm; do
+        [ -e "${f%.plm}.out" ] || continue
+        name=hx20/$(basename "$f" .plm)
+        base=$OUT/hx20-$(basename "$f" .plm)
+        in=${f%.plm}.in; [ -e "$in" ] || in=/dev/null
+        hx20_test "$name" "$base" 0C40 "" "$f" -- "$in" "${f%.plm}.out" \
+            "$(cat "${f%.plm}.rc" 2>/dev/null || echo 0)"
+    done
+    for f in "$ROOT"/tests/run/*.plm; do
+        sed -n '1,3p' "$f" | grep -qE '^/\* (PLMCARGS|LDARGS|SIMARGS): ' && continue
+        grep -q 'NOT-HX20:' "$f" && continue
+        [ -e "${f%.plm}.in" ] && continue
+        name=hx20/run-$(basename "$f" .plm)
+        base=$OUT/hx20-run-$(basename "$f" .plm)
+        crlf "${f%.plm}.out" "$base.crlf"
+        hx20_test "$name" "$base" 0C40 "" "$f" -- /dev/null "$base.crlf" \
+            "$(cat "${f%.plm}.rc" 2>/dev/null || echo 0)"
+    done
+    for d in "$ROOT"/tests/obj/*/; do
+        [ -e "$d/main.plm" ] || continue
+        name=hx20/obj-$(basename "$d")
+        base=$OUT/hx20-obj-$(basename "$d")
+        crlf "$d/main.out" "$base.crlf"
+        hx20_test "$name" "$base" 2000 -l "$d"*.plm -- \
+            "$( [ -e "$d/main.in" ] && echo "$d/main.in" || echo /dev/null)" "$base.crlf" \
+            "$(cat "$d/main.rc" 2>/dev/null || echo 0)"
+    done
+}
+
 # The man pages in docs/man: each must format without groff warnings, and
 # must mention every option its program's --help lists.
 suite_man() {
     local p o warn missing
-    for p in plmc01 plmob3; do
+    for p in plmc01 plmob3 plmhx20; do
         if [ ! -e "$ROOT/docs/man/$p.1" ]; then bad "man/$p" "no docs/man/$p.1"; continue; fi
         warn=$(groff -man -ww -z "$ROOT/docs/man/$p.1" 2>&1)
         [ -n "$warn" ] && { bad "man/$p" "groff warnings"; echo "$warn"; continue; }
@@ -646,6 +736,7 @@ case ${1:-} in
     fuzz6303) cpu_6303; suite_fuzz "${2:-200}" "${3:-1}" ;;
     mc10)  suite_mc10 ;;
     psion) suite_psion ;;
+    hx20)  suite_hx20 ;;
     mame-psionxp) suite_mame_psionxp ;;
     xroar-mc10)  suite_xroar mc10 ;;
     xroar-alice) suite_xroar alice ;;
@@ -655,7 +746,7 @@ case ${1:-} in
         act=$OUT/one.stdout
         build_and_run "$2" "$act" /dev/stdin || exit 1
         cat "$act"; exit 0 ;;
-    *) echo "usage: $0 rt|man|lex|parse|err|run|obj|mc10|xroar-mc10|xroar-alice|psion|mame-psionxp|fuzz [N [FIRST]]|run6303|obj6303|fuzz6303 [N [FIRST]]|one FILE" >&2; exit 2 ;;
+    *) echo "usage: $0 rt|man|lex|parse|err|run|obj|mc10|xroar-mc10|xroar-alice|psion|mame-psionxp|hx20|fuzz [N [FIRST]]|run6303|obj6303|fuzz6303 [N [FIRST]]|one FILE" >&2; exit 2 ;;
 esac
 
 if [ $((pass + fail)) -eq 0 ] && [ "$1" != fuzz ] && [ "$1" != fuzz6303 ]; then

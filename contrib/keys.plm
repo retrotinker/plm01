@@ -1,6 +1,7 @@
-/* keys.plm: for the MC-10 or Alice (make TARGET=mc10), or the Psion
-   Organiser II XP (make TARGET=psion).  Clears the screen, then echoes the
-   keys typed and counts them, until ENTER (EXE on the Psion); then prints
+/* keys.plm: for the MC-10 or Alice (make TARGET=mc10), the Psion
+   Organiser II XP (make TARGET=psion) or the Epson HX-20 (make
+   TARGET=hx20).  Clears the screen, then echoes the keys typed and counts
+   them, until ENTER (EXE on the Psion, RETURN on the HX-20); then prints
    the count and returns to BASIC (or OPL). */
 KEYS: DO;
 PUTCH: PROCEDURE (C) EXTERNAL; DECLARE C BYTE; END PUTCH;

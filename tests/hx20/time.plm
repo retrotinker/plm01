@@ -1,0 +1,31 @@
+/* TIME on the HX-20: RT_CYCLES100 = 61 (E = 614.4 kHz), RT_TIMEK = 9,
+   so a unit of TIME is 5 * 9 + 15 = 60 cycles (97.7 us) on the HD6303.
+   Timed by sim6801's cycle counter (its I/O block at $FF00: $FF0C to
+   $FF0F; reading $FF0C latches all four bytes), with interrupts
+   disabled, less the calls and counter reads (WAIT(0)). */
+TIMING: DO;
+PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
+DECLARE CYC (4) BYTE AT (0FF0CH);
+DECLARE BASE ADDRESS;
+
+NOW: PROCEDURE ADDRESS;
+    DECLARE LATCH BYTE;
+    LATCH = CYC(0);
+    RETURN SHL(DOUBLE(CYC(2)), 8) OR CYC(3);
+END NOW;
+
+WAIT: PROCEDURE (N) ADDRESS;
+    DECLARE N BYTE, T0 ADDRESS;
+    T0 = NOW;
+    CALL TIME(N);
+    RETURN NOW - T0;
+END WAIT;
+
+DISABLE;
+BASE = WAIT(0);
+CALL PUTDEC(WAIT(1) - BASE);        /* 60 */
+CALL PUTDEC(WAIT(10) - BASE);       /* 600 */
+CALL PUTDEC(WAIT(100) - BASE);      /* 6000 */
+CALL PUTDEC(WAIT(250) - BASE);      /* 15000 */
+ENABLE;
+END TIMING;

@@ -9,11 +9,15 @@
 # plmob3 makes OPL procedures of them: OB3 files (HELLO.OB3, SUM.OB3,
 # KEYS.OB3) to load with the Comms Link, and datapak images (.OPK) to run
 # in an emulator (mame psionxp -dpak1 KEYS.OPK, then PROG, RUN, MODE to
-# B:, KEYS, EXE).
-#   make [TARGET=mc10|psion] [PLM01_SHARE=/usr/local/share/plm01]
+# B:, KEYS, EXE).  With TARGET=hx20, plmc01 compiles them for the HD6303,
+# ld01 links them with the Epson HX-20's hooks at $0C40, and plmhx20
+# makes cassette recordings of them (hello.wav, sum.wav, keys.wav) to
+# play into the HX-20's EAR input for BASIC's LOADM "CAS1:HELLO.BIN",R
+# (after the MEMSET plmhx20 prints).
+#   make [TARGET=mc10|psion|hx20] [PLM01_SHARE=/usr/local/share/plm01]
 .PHONY: all clean
 
-# Supported TARGET values: "sim" (the default), "mc10" and "psion"
+# Supported TARGET values: "sim" (the default), "mc10", "psion" and "hx20"
 TARGET ?= sim
 
 PLM01_SHARE ?= /usr/share/plm01
@@ -24,6 +28,7 @@ AS01 ?= as01
 LD01 ?= ld01
 OBJCOPY01 ?= objcopy01
 PLMOB3 ?= plmob3
+PLMHX20 ?= plmhx20
 
 %.o: %.s
 	$(AS01) -o $@ $<
@@ -75,9 +80,22 @@ SUM.OB3: sum.lo sum.hi
 
 KEYS.OB3: keys.lo keys.hi
 	$(PLMOB3) -w -o $@ --opk KEYS.OPK $^
+else ifeq ($(TARGET), hx20)
+# cassette recordings for the Epson HX-20 (HD6301): the program linked at
+# $0C40, above the hooks' stack, and recorded as file NAME.BIN
+all: hello.wav sum.wav keys.wav
+
+%.s: %.plm
+	$(PLMC) --cpu 6303 -o $@ $<
+
+%.s19: %.o
+	$(LD01) -T0x0C40 -S$(RUNTIME)/hx20/hx20.ld -L$(RUNTIME) -L$(RUNTIME)/hx20 -o $@ -Cplm $< -lhooks -lplm
+
+%.wav: %.s19
+	$(PLMHX20) -o $@ $<
 else
 $(error unknown TARGET: $(TARGET))
 endif
 
 clean:
-	rm -f *.s *.o *.aout *.s19 *.c10 *.lo *.hi *.OB3 *.OPK
+	rm -f *.s *.o *.aout *.s19 *.c10 *.lo *.hi *.OB3 *.OPK *.wav

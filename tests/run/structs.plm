@@ -1,7 +1,8 @@
 /* STRUCTURE types (PL/M-80 manual 3.5, 6.2.7, 11.1.2).
    Expected values in comments.
    NOT-PSION: Z and ZW are in page zero ($40-$43), which the Psion's
-   operating system uses. */
+   operating system uses.
+   NOT-HX20: and which is the HX-20's real-time clock. */
 STRUCTS: DO;
 PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
 PUTCH: PROCEDURE (C) EXTERNAL; DECLARE C BYTE; END PUTCH;

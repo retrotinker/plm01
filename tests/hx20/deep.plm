@@ -1,0 +1,21 @@
+/* The program's own stack, the 512 bytes below $0C40 (RT_STACKTOP; the
+   operating system's has some 50 bytes): a recursion 60 frames deep
+   (6 bytes each) and STACKPTR in it.  The fake ROM checks that BASIC's
+   work area below $0A40 is untouched.  MEMORY starts after the program,
+   past the S-records plmhx20 records (hx20.ld loads .BSS too). */
+DEEP: DO;
+PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
+PUTCH: PROCEDURE (C) EXTERNAL; DECLARE C BYTE; END PUTCH;
+DECLARE TOP ADDRESS;
+
+SUM: PROCEDURE (N) ADDRESS REENTRANT;
+    DECLARE N ADDRESS;
+    IF N = 0 THEN RETURN 0;
+    RETURN N + SUM(N - 1);
+END SUM;
+
+TOP = STACKPTR;
+CALL PUTDEC(SUM(60));               /* 1830 */
+IF TOP >= 0A40H AND TOP < 0C40H THEN CALL PUTCH('S');
+IF .MEMORY > .TOP THEN CALL PUTCH('M');
+END DEEP;
