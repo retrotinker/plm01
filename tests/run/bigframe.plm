@@ -1,9 +1,12 @@
+/* PLMOB3ARGS: -s 2560 */
 /* REENTRANT frames bigger than an indexed offset reaches (0 to 255 on the
    6801): variables, elements and parameters past 255 bytes from S, where
    plmc01 computes X instead of using TSX and an offset; frames and
    argument lists of more than 16 bytes, which are allocated and dropped
    with computed stack pointers.  Each check prints 1 if it holds.
-   Expected values in comments. */
+   Expected values in comments.  (The PLMOB3ARGS line is for the psion
+   suite: FAR recurses six levels deep through frames of some 360 bytes,
+   about 2K of stack, far more than plmob3's default of 256 bytes.) */
 BIGF: DO;
 PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
 DECLARE (G, H) ADDRESS, GB BYTE;

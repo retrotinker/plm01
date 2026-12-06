@@ -88,12 +88,15 @@ They are part of the procedure's variable space, which OPL zeroes.
 .BI \-s " bytes"
 Run the program on a stack of its own of
 .I bytes
-(default 0: on the operating system's stack, where about 200 bytes are
-free; a program that goes beyond them overwrites OPL's language stack,
-and the Organiser stops with TRAP on its display until its battery is
-taken out).
+(default 256).
 The stack follows MEMORY's bytes in the variable space.
-Recursion and REENTRANT procedures with large frames need it.
+Recursion and REENTRANT procedures with large frames need more.
+With
+.B "\-s 0"
+the program runs on the operating system's stack instead, where about
+200 bytes are free; a program that goes beyond them overwrites OPL's
+language stack, and the Organiser stops with TRAP on its display until
+its battery is taken out.
 .TP
 .B \-w
 Make the procedure wait for a key (OPL's GET) when the program has

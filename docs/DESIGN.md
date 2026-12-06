@@ -795,11 +795,11 @@ with `.bss` loaded (written as zeros), so that the S-records hold the
 whole program, `.BSS` included (`RT_ENTRYS`, `RT_COPY`'s words, the
 hooks' data), and plmob3 needs nothing but the two files.
 
-**The stub** (109 bytes, 120 with `-s`; HD6303, using `XGDX`) finds its
+**The stub** (120 bytes, 109 with `-s 0`; HD6303, using `XGDX`) finds its
 address with `BSR`/`PULX`, saves S inside itself, keeps its variables
 (the table pointer, the address, DELTA, the count) on the stack, adds
 DELTA = load address − link address to each listed word, sets S to its
-own stack with `-s`, calls the entry point (`crtplm.o`'s `RT_START`),
+own stack (unless `-s 0`), calls the entry point (`crtplm.o`'s `RT_START`),
 then finds itself again, restores S, writes the exit status (B from
 `PLM_EXIT`) into the QI_INT_CON after it, sets RTA_PC, and returns. A
 first version kept its variables in UTW_S0--S2: the keyboard interrupt
@@ -830,16 +830,20 @@ plmob3 is C (built and installed with plmc01, so the RPM stays
 arch-specific with no new run-time dependency), like the rest of what
 users run.
 
-**The stack.** `RT_STACKTOP` is 0 (as the maintainer asked), so by
-default the program runs on the processor stack, `$5F00`--`$5FFF`: run
-from the PROG menu, STACKPTR reads `$5FE1`, and the system's interrupts
-and services need some of the rest (the OS's `SWI` dispatcher alone
-pushes 7 bytes and a return address), so about 200 bytes are free.
-Below `$5F00` is the language stack: overflowing into it crashes the
-machine (TRAP; under MAME the `deep` test, 100 REENTRANT calls, does
-exactly that without `-s`). `plmob3 -s` puts a stack in the procedure's
-variable space instead (the stub switches to it and back; interrupts and
-services then run on it too).
+**The stack.** `RT_STACKTOP` is 0 (as the maintainer asked): the hooks
+keep whatever stack the stub runs the program on. plmob3 gives the
+program a stack of its own in the procedure's variable space, 256 bytes
+by default (the maintainer's choice, after M7's first version: 256 bytes
+of RAM for safety against a TRAP), or `-s BYTES` (the stub switches to
+it and back; interrupts and services then run on it too). With `-s 0`
+the program runs on the processor stack, `$5F00`--`$5FFF`: run from the
+PROG menu, STACKPTR reads `$5FE1`, and the system's interrupts and
+services need some of the rest (the OS's `SWI` dispatcher alone pushes
+7 bytes and a return address), so about 200 bytes are free. Below
+`$5F00` is the language stack: overflowing into it crashes the machine
+(TRAP; under MAME the `deep` test, 100 REENTRANT calls, does exactly
+that with `-s 0`). A program that overflows its own stack overwrites
+MEMORY's bytes and then its own code instead.
 
 **The hooks.** `PUTCH` sends LF as CR LF through DP$EMIT, so that the
 simulator's line structure carries over (DP$EMIT's LF alone moves down a
@@ -924,7 +928,7 @@ The tests run programs in sim6801 (https://github.com/retrotinker/sim6801, local
 | fuzz | M3, M4 | `tests/gen/exprgen.c` random expression programs, checked against its independent C model of PL/M-80's typing rules; 200 seeds by default (`N=`). Half of its programs run inside a REENTRANT procedure (M4; M3 ran it with `-n`, which makes the same random draws but keeps everything at the outer level), and in two seeds out of three (by `seed % 3`, outside the random draws) those start with an unused `PAD` array of 236 bytes (the scalars straddle the 255-byte reach of an indexed offset) or 300 (all past it). 10000 seeds passed without the padding and 6000 with it |
 | mc10 | M5 | the MC-10 hooks in `sim6801 --io 0xFF00 --rom 0xE000` against the stand-in ROM (`tests/mc10/fakerom.s`, above), which checks the stack, the RAM vectors and the interrupt mask when the program returns: `tests/mc10/X.plm` with `X.out` (CR newlines, written with `printf '...\r'`; `X.in`, `X.rc`) linked at `$5000` (`hello`: `CLS`, `PUTCH`, LF as CR, `PUTDEC`, lower case; `builtins`; `halt` deep in calls; `input`: `GETCH`, `EXIT(7)`; `interrupt`: IRQ and NMI procedures through `$420C`/`$4212`, the `JMP`s read back, a program ending with interrupts enabled); then every run program with no `PLMCARGS`/`LDARGS`/`SIMARGS` line, no `.in` (GETCH would wait) and no `NOT-MC10:` line (only `intvec`, which writes the vectors at `$FFF0`), its `.out` with LF made CR (33); then `tests/mc10/obj` (two modules at `$6000`, `-A PROG=0x6000`, S9 entry checked). 39 tests |
 | xroar-mc10, xroar-alice | M5 | the tests/mc10 programs with an `X.screen` file (`hello`, `builtins`, `halt`, `input` with `X.keys`, and, only here, `tof`: 20 timer overflows counted by an INTERRUPT 1 procedure, and `time`: `TIME(100)` measured with the free-running counter, 9027 cycles) and tests/mc10/obj (`$6000`), as `.c10` files under XRoar 1.13 (`-machine mc10` / `alice`, `-bas` the ROM from `$MC10_ROM`/`$ALICE_ROM`, by default extracted from MAME's `/usr/share/mame/roms/mc10.zip`/`alice.zip` into `build/tests/roms`; skipped without XRoar or the ROM): `-run X.c10 [-type keys] -trap pc=0xE271 -trap-range 2 -trap-snap X.sna -trap-timeout 0 -timeout 60`. `$E271` is BASIC's command loop (after the reset code; it prints OK): its first trigger is the start-up, the second only when the program has returned to BASIC. `tools/mc10_screen.py` finds the screen in the snapshot 512 bytes before BASIC's RAM vectors (seven `RTI 0 0` and `JMP $EC2E`), which are only there if the hooks put them back; XRoar's snapshot keeps the internal 4K (chunk `RAM0`) and the pack (`RAM1`) apart. 7 tests each, the same `.screen` files for both machines |
-| psion | M7 | the Psion hooks and plmob3 in `sim6801 -c 6303 --io 0xFF00 --rom 0x8000` against the stand-in operating system (`tests/psion/fakeos.s`, above): every program compiled with `--cpu 6303`, linked at 0 and `$0101` with `psion.ld`, made an OB3 file and an OPK image by `plmob3 -m 256` and checked by `ob3tool.py check` (1 test), then run at `$2F01` (1) and, made with `-s 2048`, at `$4A6E` (1): `tests/psion/X.plm` with `X.out` (CR LF newlines, FF for `CLS`; `X.in`, `X.rc`, `PLMOB3ARGS:`): `hello` (`CLS`, `PUTCH`, `PUTDEC`, lower case, `EXIT(42)`), `input` (`GETCH`, CR, `EXIT(7)`), `interrupt` (IRQ1 through BTA_1IQ, the vector read back, DISABLE masking it, OCI's procedure never installed, the end with interrupts disabled), `wait` (`-w`: GET reads a key after the program's), `deep` (`-s 1024 -m 64`: 100 REENTRANT calls, MEMORY filled and checked, STACKPTR in the program's own stack); then every run program with no `PLMCARGS`/`LDARGS`/`SIMARGS` line, no `.in` and no `NOT-PSION:` line (`bitops` and `structs` use page zero at `$40`--`$43`, the system's; `intvec` writes the ROM's vectors), its `.out` with LF made CR LF; then the obj programs (two modules and three). `bigframe`'s frames need more than 1024 bytes of stack (hence `-s 2048`). 117 tests |
+| psion | M7 | the Psion hooks and plmob3 in `sim6801 -c 6303 --io 0xFF00 --rom 0x8000` against the stand-in operating system (`tests/psion/fakeos.s`, above): every program compiled with `--cpu 6303`, linked at 0 and `$0101` with `psion.ld`, made an OB3 file and an OPK image by `plmob3 -m 256` and checked by `ob3tool.py check` (1 test), then run at `$2F01` (1; plmob3's default stack of 256 bytes) and, made with `-s 0` (the system's stack) unless the program's `PLMOB3ARGS:` say otherwise, at `$4A6E` (1): `tests/psion/X.plm` with `X.out` (CR LF newlines, FF for `CLS`; `X.in`, `X.rc`, `PLMOB3ARGS:`): `hello` (`CLS`, `PUTCH`, `PUTDEC`, lower case, `EXIT(42)`), `input` (`GETCH`, CR, `EXIT(7)`), `interrupt` (IRQ1 through BTA_1IQ, the vector read back, DISABLE masking it, OCI's procedure never installed, the end with interrupts disabled), `wait` (`-w`: GET reads a key after the program's), `deep` (`-s 1024 -m 64`: 100 REENTRANT calls, MEMORY filled and checked, STACKPTR in the program's own stack); then every run program with no `PLMCARGS`/`LDARGS`/`SIMARGS` line, no `.in` and no `NOT-PSION:` line (`bitops` and `structs` use page zero at `$40`--`$43`, the system's; `intvec` writes the ROM's vectors), its `.out` with LF made CR LF; then the obj programs (two modules and three). `bigframe`'s frames need more than 1024 bytes of stack (hence `-s 2048`). 117 tests |
 | mame-psionxp | M7 | the tests/psion programs with an `X.screen` file (`hello`, `input` with `X.keys`, `deep`, and, only here, `time`: `TIME(100)` measured with the free-running counter, interrupts disabled, 9027 cycles, as sim6801 counts it for the HD6303), made by `plmob3 -w` (and `PLMOB3ARGS:`) into OPK images, under MAME 0.289 (`mame psionxp -dpak1 X.OPK -autoboot_script tests/psion/psionxp.lua`, ROMs from `$PSION_ROMS`, default `/usr/share/mame/roms`; skipped without MAME or the ROMs): the procedure run from the calculator, the display printed when the program has ended (its GET waiting) and after a key (the calculator showing the exit status). 4 tests |
 | run6303, obj6303, fuzz6303 | M6 | the run (42; a `NOT-6303:` line would leave one out, and since the CPU-neutral `RT_TIME` none has one), obj (2) and fuzz (200 seeds; `N=`) programs compiled with `--cpu 6303` and run in `sim6801 -c 6303 --io 0xFF00`, with the same expected output; a run program's `HD6301-USES:` line lists instructions its code must contain (`bitops`: `XGDX AIM OIM EIM TIM`). 6000 fuzz seeds passed |
 | obj | M4 | programs of several modules (`tests/obj/NAME/`: `main.plm`, the main module, and others), each module compiled and assembled, linked by ld01 with the sim hooks at `$0100`, run in sim6801: `calls` (PUBLIC procedures with BYTE and ADDRESS arguments and results, a PUBLIC REENTRANT one recursing, a call back into the main module, a non-main module using hooks, MOVE, `*`, `/`, INITIAL and DATA) and `chain` (three modules, an exit status set in another module) |

@@ -205,9 +205,9 @@ Link's `XTRECV:("HELLO","A:HELLO",3)`, with its `CL` running on the PC,
 loads the file; then PROG, RUN, `HELLO` runs it, or `HELLO:` in the
 calculator (or `mame psionxp -dpak1 HELLO.OPK` and RUN `B:HELLO`). Output
 goes to the 16×2 display through the operating system (LF is sent as CR
-LF), `GETCH` reads the keyboard, and the program runs on the system's
-stack (about 200 bytes free; `plmob3 -s` gives it one of its own, `-m`
-room for MEMORY). The manual's chapter "Running on a Psion Organiser II
+LF), `GETCH` reads the keyboard, and the program runs on a stack of its
+own (256 bytes; `plmob3 -s` sets the size, `-s 0` keeps the system's,
+about 200 bytes free, and `-m` gives room for MEMORY). The manual's chapter "Running on a Psion Organiser II
 XP" and `plmob3(1)` have the details.
 
 ### The HD6301/6303

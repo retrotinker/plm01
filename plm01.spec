@@ -124,6 +124,7 @@ make WERROR= rt-test man-test lex-test parse-test err-test run-test obj-test mc1
 - New command plmob3 (with a man page): makes such a program, linked at
   0 and at $0101, an OPL procedure that relocates and runs it, as an OB3
   file for the Comms Link and optionally an OPK datapak image
+  (the program gets a stack of its own, 256 bytes by default: -s)
 - %%check runs the psion suite (the hooks and plmob3's procedures in
   sim6801 against a stand-in for the operating system and OPL); the suite
   on the real ROM under MAME isn't run there

@@ -421,10 +421,12 @@ with zipfile.ZipFile(sys.argv[1]) as z:
 # 6303, linked with runtime/psion/psion.ld at 0 and $0101, made an OB3
 # file and an OPK image by plmob3 (-m 256, so MEMORY has room), checked
 # by ob3tool.py against the documented formats and the two links, and
-# run twice, at $2F01 and, with its own stack (plmob3 -s 2048), at $4A6E,
-# so that the relocation is exercised: tests/psion/X.plm with X.out (the
+# run twice, at $2F01 with plmob3's default stack of its own (256 bytes)
+# and, on the operating system's stack (plmob3 -s 0), at $4A6E, so that
+# the relocation is exercised: tests/psion/X.plm with X.out (the
 # output as DP$EMIT gets it: PUTCH sends LF as CR LF, CLS is FF; + X.in,
-# X.rc; a "PLMOB3ARGS: ..." line gives plmob3 more options); then the
+# X.rc; a "PLMOB3ARGS: ..." line gives plmob3 more options, after -s 0
+# in the second run, so they win); then the
 # run programs that need no options (no PLMCARGS, LDARGS or SIMARGS),
 # no input (GETCH waits for a key) and have no "NOT-PSION:" line, with
 # X.out's LF made CR LF; then the obj programs.
@@ -484,8 +486,8 @@ psion_test() {
     psion_run "$name" "$base.OB3" 2F01 "$@"
     cp "$base.lo" "$base-s.lo" && cp "$base.hi" "$base-s.hi"
     # shellcheck disable=SC2086
-    psion_ob3 "$base-s" -m 256 -s 2048 $opts || { bad "$name (-s 2048)" "plmob3 or its check failed"; return; }
-    psion_run "$name (-s 2048)" "$base-s.OB3" 4A6E "$@"
+    psion_ob3 "$base-s" -m 256 -s 0 $opts || { bad "$name (-s 0)" "plmob3 or its check failed"; return; }
+    psion_run "$name (-s 0)" "$base-s.OB3" 4A6E "$@"
 }
 
 suite_psion() {
@@ -509,9 +511,10 @@ suite_psion() {
         [ -e "${f%.plm}.in" ] && continue
         name=psion/run-$(basename "$f" .plm)
         base=$OUT/psion-run-$(basename "$f" .plm)
+        opts=$(sed -n '1,3s/^\/\* PLMOB3ARGS: \(.*\) \*\/$/\1/p' "$f")
         python3 -I -c 'import sys; d=open(sys.argv[1],"rb").read(); open(sys.argv[2],"wb").write(d.replace(b"\n", b"\r\n"))' \
             "${f%.plm}.out" "$base.crlf"
-        psion_test "$name" "$base" "" "$f" -- /dev/null "$base.crlf" \
+        psion_test "$name" "$base" "$opts" "$f" -- /dev/null "$base.crlf" \
             "$(cat "${f%.plm}.rc" 2>/dev/null || echo 0)"
     done
     for d in "$ROOT"/tests/obj/*/; do

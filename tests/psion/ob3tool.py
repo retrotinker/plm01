@@ -86,7 +86,7 @@ def parse_block(blk):
 def check(args):
     ob3, lo_path, hi_path = args[0], args[1], args[2]
     rest = args[3:]
-    mem = stack = 0
+    mem, stack = 0, 256              # plmob3's defaults
     wait = False
     opk = name = None
     while rest:

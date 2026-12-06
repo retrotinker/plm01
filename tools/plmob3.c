@@ -60,8 +60,8 @@ static void usage(FILE *f)
             "  -o FILE       the OB3 file (default: NAME.OB3)\n"
             "  -n NAME       the procedure's name (default: from -o, or from low.s19)\n"
             "  -m BYTES      reserve BYTES after the program, for MEMORY (default 0)\n"
-            "  -s BYTES      give the program a stack of its own of BYTES (default 0:\n"
-            "                it runs on the operating system's)\n"
+            "  -s BYTES      give the program a stack of its own of BYTES (default 256;\n"
+            "                0: it runs on the operating system's, about 200 bytes)\n"
             "  -w            wait for a key (OPL's GET) when the program ends\n"
             "  --opk FILE    also write a datapak image (OPK) holding the procedure\n"
             "  -h, --help    print this summary\n"
@@ -435,7 +435,7 @@ static void write_file(const char *path, const Buf *b)
 int main(int argc, char **argv)
 {
     const char *out = NULL, *opk = NULL, *namearg = NULL;
-    unsigned long mem = 0, stack = 0;
+    unsigned long mem = 0, stack = 256;
     int wait = 0;
     const char *files[2];
     int nfiles = 0;

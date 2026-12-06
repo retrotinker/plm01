@@ -12,8 +12,9 @@
 ;     ld01 -T0x0101 -Sruntime/psion/psion.ld -Lruntime -Lruntime/psion -o prog.hi -Cplm prog.o -lhooks -lplm
 ;     plmob3 -o PROG.OB3 prog.lo prog.hi
 ;
-; The program runs on the operating system's stack (RT_STACKTOP = 0, or
-; plmob3 -s gives it one of its own) with interrupts enabled, as OPL
+; The program runs on the stack plmob3 gives it (RT_STACKTOP = 0: 256
+; bytes of its own by default, or the operating system's with -s 0) with
+; interrupts enabled, as OPL
 ; runs, and returns to the procedure when it ends, on HALT, or on EXIT
 ; with the exit status.  The operating system's services are called with
 ; SWI and the service's number in the next byte (Technical Reference

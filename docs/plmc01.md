@@ -1593,7 +1593,7 @@ directories of `runtime/` compared:
 | `HALT` | exit status 0 | back to BASIC | back to the procedure (0) | stops in a loop |
 | `PLM_SETINT` | stores X in the vector at `$FFF0` + 2B (B = 0 to 4 or 6; 5, SWI, and 7, reset, do nothing) | a `JMP` to X in BASIC's RAM vector `$4200` + 3B (0 to 4 or 6), put back at the end | X in the operating system's RAM vector for B = 0, 1, 3 or 4, put back at the end; 2 and 6 (its own) do nothing | does nothing: use `--vectors` |
 | `RT_CYCLES100` (`TIME`) | 100: sim6801 counts cycles, taken as a 1 MHz E clock | 89 (0.894886 MHz) | 92 (0.9216 MHz) | 123 (1.2288 MHz: a 4.9152 MHz crystal); edit a copy |
-| stack (`RT_STACKTOP`) | `$FF00` (`$FEFF` down, below the I/O block) | 0: BASIC's | 0: the operating system's (or plmob3 `-s`) | `$8000` |
+| stack (`RT_STACKTOP`) | `$FF00` (`$FEFF` down, below the I/O block) | 0: BASIC's | 0: plmob3's, 256 bytes by default (`-s`) | `$8000` |
 | other | | `CLS` | `CLS` | |
 
 **sim.** sim6801's I/O block (`--io BASE`) has sim6809's layout, and the
@@ -1887,8 +1887,8 @@ usage: plmob3 [options] low.s19 high.s19
   -o FILE       the OB3 file (default: NAME.OB3)
   -n NAME       the procedure's name (default: from -o, or from low.s19)
   -m BYTES      reserve BYTES after the program, for MEMORY (default 0)
-  -s BYTES      give the program a stack of its own of BYTES (default 0:
-                it runs on the operating system's)
+  -s BYTES      give the program a stack of its own of BYTES (default 256;
+                0: it runs on the operating system's, about 200 bytes)
   -w            wait for a key (OPL's GET) when the program ends
   --opk FILE    also write a datapak image (OPK) holding the procedure
   -h, --help    print this summary
@@ -1958,13 +1958,13 @@ can't be linked for one place. plmob3 finds its addresses by comparing
 the two links: the bytes that differ are the 16-bit addresses (anything
 else that differs is refused). The procedure's Q code is OPL's
 QCO_RUN_ASSEM operator, which runs the machine code after it: a stub of
-109 bytes (120 with `-s`), which finds its own address, adds the
+120 bytes (109 with `-s 0`), which finds its own address, adds the
 program's to each address in a relocation table (a byte per address, the
 distance from the one before, about 75 cycles each), calls the program
 (`crtplm.o`'s `RT_START`), stores its exit status in the Q code after
 the stub, and returns to OPL, which runs that Q code: (GET and) the
 exit status, returned. An OB3 file is the program's size plus about one
-byte per address plus 138 bytes (140 with `-w`, 149 with `-s`), and the
+byte per address plus 149 bytes (2 more with `-w`, 11 fewer with `-s 0`), and the
 procedure's own variable space holds `-m` and `-s`. docs/DESIGN.md has
 the design and its sources.
 
@@ -1983,17 +1983,21 @@ the design and its sources.
 * **MEMORY:** `-m BYTES` reserves that much right after the program, in
   the procedure's variable space, which OPL zeroes; without it MEMORY
   has no room.
-* **The stack:** by default the program runs on the operating system's
-  stack (`RT_STACKTOP` is 0), where about 200 bytes are free: a program
+* **The stack:** the program runs on a stack of its own, 256 bytes by
+  default, in the procedure's variable space after MEMORY's bytes
+  (`RT_STACKTOP` is 0: the hooks keep the stack plmob3's stub sets).
+  Recursion and large REENTRANT frames need more: `-s BYTES` sets the
+  size (the test suite's `deep`, 100 REENTRANT calls, uses `-s 1024`,
+  and `bigframe`, six levels of frames of some 360 bytes, `-s 2560`). A
+  program that overflows it overwrites MEMORY's bytes and then its own
+  code. `-s 0` saves the 256 bytes of RAM and runs the program on the
+  operating system's stack, where about 200 bytes are free: a program
   run from the PROG menu reads STACKPTR as 24545 (`$5FE1`), and the
   operating system's interrupts and services need some of what is left
-  above `$5F00`. A program that goes deeper, with recursion or large
-  REENTRANT frames, overwrites OPL's language stack, and the Organiser
-  stops with `TRAP` on its display until its battery is taken out (a
-  cold start, which loses the stored data). `-s BYTES` gives it a stack
-  of its own in the procedure's variable space, after MEMORY's bytes;
-  under MAME, the test suite's `deep` (100 REENTRANT calls) stops with
-  TRAP without it and runs with `-s 1024`.
+  above `$5F00`. A program that goes deeper there overwrites OPL's
+  language stack, and the Organiser stops with `TRAP` on its display
+  until its battery is taken out (a cold start, which loses the stored
+  data); under MAME, `deep` does that with `-s 0`.
 * **Running and returning:** the program runs with interrupts enabled,
   as OPL does, and returns to the procedure when it ends, on `HALT`, or
   on `EXIT`, with interrupts enabled again. ON/CLEAR does nothing while
@@ -2702,7 +2706,7 @@ listing has each statement's source line as a comment before its code.
 | `obj` | programs of several modules (`tests/obj/NAME/`: `main.plm`, the main module, and others), each module compiled and assembled, all linked by ld01 with the sim hooks and run: PUBLIC procedures (a REENTRANT one recursing), calls back into the main module, a chain through three modules, an exit status set in another module |
 | `mc10` | the MC-10 hooks in sim6801 (`--rom 0xE000`), with `tests/mc10/fakerom.s`, a stand-in for the ROM loaded after the program: the ROM routines the hooks call (writing to the I/O block, CR unchanged), its vectors through RAM at `$4200`, and a fake `EXEC` that calls the program on a BASIC-like stack and checks that it comes back with that stack, BASIC's RAM vectors put back and interrupts masked (exit status 99, 98 or 97 if not). It runs `tests/mc10/X.plm` with `X.out` (CR newlines; `X.in`, `X.rc`), linked at `$5000`: `CLS`, `PUTCH`, `PUTDEC`, `GETCH`, `HALT` deep in calls, `EXIT`, the built-ins, IRQ and NMI procedures through the RAM vectors; then the `run` programs that need no options or input (33; a `NOT-MC10:` line excludes `intvec` and `bitops`), with their newlines made CR; then `tests/mc10/obj`, two modules linked at `$6000` |
 | `xroar-mc10`, `xroar-alice` | the `tests/mc10` programs that have an `X.screen` file, and `tests/mc10/obj`, as cassette files on an emulated MC-10 or Alice with its real ROM (XRoar; `$MC10_ROM`, `$ALICE_ROM`: the ROM file or MAME's zip, by default `/usr/share/mame/roms/mc10.zip` and `alice.zip`; skipped without XRoar or the ROM). XRoar's `-run` attaches each and types `CLOADM:EXEC`, then `X.keys` if there is one; when the program has returned to BASIC, XRoar takes a snapshot, and `tools/mc10_screen.py` decodes the text screen for comparison with `X.screen`. Besides the sim6801 programs' screens, `tof` (a timer overflow INTERRUPT procedure) and `time` (`TIME(100)` timed with the 6803's free-running counter) run only here |
-| `psion` | the Psion hooks and plmob3's procedures in `sim6801 -c 6303 --io 0xFF00 --rom 0x8000`, with `tests/psion/fakeos.s`, a stand-in for the XP's operating system and OPL loaded after the procedure: it runs the procedure's Q code where `tests/psion/ob3tool.py srec` puts it (with its variable space zeroed after it), calling the stub as OPL does and then running the Q code after it (GET, the exit status, RETURN); DP$EMIT and KB$GETK through `SWI`; the RAM interrupt vectors; NMI every 741 instructions, which changes the scratch words, as the real clock interrupt may; and it checks that the machine code returns with the stack pointer as it was, the RAM vectors put back, interrupts enabled, carry clear and B = 1 (exit status 99, 98, 97 or 94 if not). Each program is compiled with `--cpu 6303`, linked at 0 and `$0101` with `psion.ld`, made an OB3 file and an OPK image by `plmob3 -m 256`, which `ob3tool.py check` checks against the documented formats (the header, the Q code's start and end, the relocation table against the bytes where the two links differ, the datapak's header, checksum and records), and run at `$2F01`, and again with `-s 2048` at `$4A6E`: `tests/psion/X.plm` with `X.out` (as DP$EMIT gets it: CR LF newlines, FF for `CLS`; `X.in`, `X.rc`, and a `PLMOB3ARGS:` line for plmob3 options): `hello`, `input`, `interrupt` (IRQ1 through its RAM vector, OCI left alone, an end with interrupts disabled), `wait` (`-w`), `deep` (`-s 1024 -m 64`: recursion, MEMORY, STACKPTR in its own stack); then the `run` programs that need no options or input (a `NOT-PSION:` line excludes `bitops`, `intvec` and `structs`), their newlines made CR LF; then the `obj` programs. 3 tests a program |
+| `psion` | the Psion hooks and plmob3's procedures in `sim6801 -c 6303 --io 0xFF00 --rom 0x8000`, with `tests/psion/fakeos.s`, a stand-in for the XP's operating system and OPL loaded after the procedure: it runs the procedure's Q code where `tests/psion/ob3tool.py srec` puts it (with its variable space zeroed after it), calling the stub as OPL does and then running the Q code after it (GET, the exit status, RETURN); DP$EMIT and KB$GETK through `SWI`; the RAM interrupt vectors; NMI every 741 instructions, which changes the scratch words, as the real clock interrupt may; and it checks that the machine code returns with the stack pointer as it was, the RAM vectors put back, interrupts enabled, carry clear and B = 1 (exit status 99, 98, 97 or 94 if not). Each program is compiled with `--cpu 6303`, linked at 0 and `$0101` with `psion.ld`, made an OB3 file and an OPK image by `plmob3 -m 256`, which `ob3tool.py check` checks against the documented formats (the header, the Q code's start and end, the relocation table against the bytes where the two links differ, the datapak's header, checksum and records), and run at `$2F01` (with plmob3's default stack of 256 bytes), and again with `-s 0` (the operating system's stack) at `$4A6E`: `tests/psion/X.plm` with `X.out` (as DP$EMIT gets it: CR LF newlines, FF for `CLS`; `X.in`, `X.rc`, and a `PLMOB3ARGS:` line for plmob3 options, which also win over the second run's `-s 0`; `run/bigframe` has one too, `-s 2560`): `hello`, `input`, `interrupt` (IRQ1 through its RAM vector, OCI left alone, an end with interrupts disabled), `wait` (`-w`), `deep` (`-s 1024 -m 64`: recursion, MEMORY, STACKPTR in its own stack); then the `run` programs that need no options or input (a `NOT-PSION:` line excludes `bitops`, `intvec` and `structs`), their newlines made CR LF; then the `obj` programs. 3 tests a program |
 | `mame-psionxp` | the `tests/psion` programs that have an `X.screen` file, made with `plmob3 -w` into OPK images in slot B: of MAME's `psionxp`, with the real ROM (`$PSION_ROMS`: a directory with MAME's `psionxp.zip` and its parent `psioncm.zip`, by default `/usr/share/mame/roms`; skipped without MAME or the ROMs). `tests/psion/psionxp.lua` types keys into the operating system's keyboard buffer: C and EXE (the calculator), `X:` and EXE, then `X.keys`; it prints the display (the operating system's copy of it) once the program waits in its GET, types a space, and prints it again, with the calculator showing the procedure's result: `X.screen` has the four lines. `time` (`TIME(100)` timed with the free-running counter: 9027 cycles) runs only here |
 | `fuzz` | 200 random programs (`make fuzz-test N=...` for another number) from `tests/gen/exprgen.c`, which writes expressions over BYTE and ADDRESS variables, arrays, structures and BASED variables, conversions, the built-ins and the flags, iterative DO and DO CASE, and computes the expected output with its own C model of PL/M-80's rules; half of them run inside a REENTRANT procedure, with the scalars on the stack, and two out of three of those behind a 236- or 300-byte array, so that the scalars are partly or wholly out of an indexed offset's reach |
 | `run6303`, `obj6303`, `fuzz6303` | the `run`, `obj` and `fuzz` programs compiled with `--cpu 6303` and run in `sim6801 -c 6303 --io 0xFF00`, with the same expected output (`make fuzz6303-test N=...`); a `NOT-6303:` line leaves a run program out (none has one), and an `HD6301-USES:` line lists instructions its code must contain (`bitops`: `XGDX AIM OIM EIM TIM`) |
