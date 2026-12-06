@@ -1,6 +1,10 @@
 /* exprgen: random PL/M expression programs with expected output.
  *
- * usage: exprgen SEED out.plm out.expected
+ * usage: exprgen [-n] SEED out.plm out.expected
+ *
+ * -n: no REENTRANT procedure (plm01 until milestone M4): the programs that
+ * would run in one run at the outer level instead, otherwise the same as
+ * without -n for the same seed.
  *
  * Writes a program that sets some BYTE and ADDRESS variables and (with
  * INITIAL) the arrays BA(4) BYTE and WA(4) ADDRESS and the structures SA, then evaluates random fully parenthesized
@@ -515,8 +519,13 @@ int main(int argc, char **argv)
     FILE *plm, *exp;
     char buf[BUFSZ];
 
+    int no_reentrant = argc > 1 && !strcmp(argv[1], "-n");
+    if (no_reentrant) {
+        argc--;
+        argv++;
+    }
     if (argc != 4) {
-        fprintf(stderr, "usage: exprgen SEED out.plm out.expected\n");
+        fprintf(stderr, "usage: exprgen [-n] SEED out.plm out.expected\n");
         return 2;
     }
     rng = strtoull(argv[1], NULL, 10) * 0x9E3779B97F4A7C15ull + 1;
@@ -539,7 +548,7 @@ int main(int argc, char **argv)
     }
     /* half the programs run in a REENTRANT procedure, so that the scalars
        are in its stack frame (the INITIAL arrays must stay global) */
-    int reent = rnd(2);
+    int reent = rnd(2) && !no_reentrant;   /* the same draws with -n */
     fprintf(plm, "DECLARE BA(4) BYTE INITIAL (%u, %u, %u, %u);\n", barr[0], barr[1], barr[2], barr[3]);
     fprintf(plm, "DECLARE WA(4) ADDRESS INITIAL (%u, %u, %u, %u);\n", warr[0], warr[1], warr[2], warr[3]);
     fprintf(plm, "DECLARE SA (3) STRUCTURE (K BYTE, V (2) ADDRESS) INITIAL (");
