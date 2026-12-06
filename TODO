@@ -51,11 +51,14 @@ plm01: the milestones still to do (docs/DESIGN.md has the table)
     TRAP vectors have no INTERRUPT number
 - Epson HX-20 (M8 left these):
   - hex20 (the hex20 suite runs on it, built from source): packaging
-    it (it isn't in Fedora); reporting upstream its BRN bug (the offset
-    byte runs as an opcode; cpu->pc++ in op_brn fixes it), then a TIME
-    test there; MAME's ehx20 still doesn't boot or connect the cassette
-    (a MAME patch wiring slave_p3_r bit 2 / slave_p3_w bit 3 to the
-    cassette device, upstream)
+    it (it isn't in Fedora); its BRN bug (the offset byte runs as an
+    opcode; cpu->pc++ in op_brn fixes it) is reported as
+    https://github.com/kobolt/hex20/issues/2: once fixed, a TIME test
+    there
+  - MAME's ehx20 (0.289) doesn't boot or connect the cassette; MAME
+    master has HX-20 fixes made after 0.289 (keyboard, video), so check
+    again with the next MAME release, and only then report what still
+    fails (on MAMETesters) and add a mame-ehx20 suite
   - on hex20 too: the monitor's A, R and G (G's Break and B on return),
     NMI, SCI and ICF procedures
   - checking on a real HX-20: LOADM "CAS1:T.BIN",,R from a played
