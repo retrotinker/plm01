@@ -2,9 +2,15 @@
  *
  * usage: exprgen [-n] SEED out.plm out.expected
  *
- * -n: no REENTRANT procedure (plm01 until milestone M4): the programs that
- * would run in one run at the outer level instead, otherwise the same as
- * without -n for the same seed.
+ * -n: no REENTRANT procedure (what plm01's fuzz suite used until milestone
+ * M4): the programs that would run in one run at the outer level instead,
+ * otherwise the same as without -n for the same seed.
+ *
+ * In a REENTRANT procedure, an unused array PAD comes first in two seeds
+ * out of three (by the seed number, so the random draws are the same):
+ * 236 bytes, so that the scalars straddle the 6801's indexed offset limit
+ * of 255 bytes from the stack pointer, or 300, so that they are all past
+ * it, where plmc01 computes X instead of using TSX and an offset.
  *
  * Writes a program that sets some BYTE and ADDRESS variables and (with
  * INITIAL) the arrays BA(4) BYTE and WA(4) ADDRESS and the structures SA, then evaluates random fully parenthesized
@@ -555,8 +561,13 @@ int main(int argc, char **argv)
     for (int i = 0; i < 3; i++)
         fprintf(plm, "%s%u, %u, %u", i ? ", " : "", sk[i], sv[i][0], sv[i][1]);
     fprintf(plm, ");\n");
-    if (reent)
+    if (reent) {
+        static const unsigned pad[3] = { 0, 236, 300 };
+        unsigned n = pad[strtoull(argv[1], NULL, 10) % 3];
         fprintf(plm, "BODY: PROCEDURE REENTRANT;\n");
+        if (n)
+            fprintf(plm, "DECLARE PAD(%u) BYTE;\n", n);
+    }
     fprintf(plm, "DECLARE (B0, B1, B2, B3, RB) BYTE, (W0, W1, W2, W3, RW) ADDRESS;\n");
     fprintf(plm, "DECLARE IB BYTE, (IW, SUM) ADDRESS;\n");
     fprintf(plm, "DECLARE P ADDRESS, PB BASED P BYTE, PW BASED P ADDRESS;\n");
