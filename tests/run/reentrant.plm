@@ -1,3 +1,4 @@
+/* M4: REENTRANT procedures */
 /* REENTRANT procedures (PL/M-80 manual 8.1.7): parameters and locals on
    the stack, so procedures can be recursive.  Expected values in comments. */
 REENT: DO;

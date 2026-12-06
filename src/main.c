@@ -1,4 +1,4 @@
-/* plmc01: PL/M (tiny core) to 6809 assembly compiler -- driver */
+/* plmc01: PL/M-80 (tiny core) to MC6801 assembly compiler -- driver */
 #include "ast.h"
 #include "codegen.h"
 #include "lexer.h"
@@ -15,9 +15,9 @@ static void usage(FILE *f)
 {
     fprintf(f,
             "usage: plmc01 [options] file.plm\n"
-            "  -o FILE       output assembly file, for as09 (default: stdout)\n"
+            "  -o FILE       output assembly file, for as01 (default: stdout)\n"
             "  -I DIR        look for $INCLUDE files in DIR too\n"
-            "  --vectors     also emit the vector table at $FFF0 (link with vectors.ld)\n"
+            "  --vectors     also emit the vector table (not yet: milestone M4)\n"
             "  --tokens      print the token stream and stop\n"
             "  --ast         print the syntax tree and stop\n"
             "  -h, --help    print this summary\n"

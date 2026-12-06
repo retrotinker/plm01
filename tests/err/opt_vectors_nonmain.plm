@@ -1,3 +1,4 @@
 /* PLMCARGS: --vectors */
+/* M4: --vectors */
 /* --vectors: the table names RT_START, so only the main module has one */
 T: DO; P: PROCEDURE; END P; END T;

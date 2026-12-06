@@ -10,7 +10,7 @@ typedef struct CodegenOptions {
     int vectors;        /* emit the vector table (reset and interrupts) */
 } CodegenOptions;
 
-/* write the assembly for a checked program: an as09 object for ld09 */
+/* write the assembly for a checked program: an as01 object for ld01 */
 void codegen(FILE *f, const Program *prog, const CodegenOptions *opt);
 
 #endif

@@ -1,12 +1,15 @@
-/* plmc01 code generator: annotated AST -> lwasm 6809 assembly.
+/* plmc01 code generator: annotated AST -> MC6801 assembly for as01 and ld01.
  *
  * Expression results: BYTE in B (A undefined), ADDRESS in D.
- * Binary operators evaluate the right operand first and push it, unless it
- * is a constant or a variable of the operation's width, in which case it
- * is used directly as the instruction operand.
- * Procedures use static parameter/local slots, except REENTRANT ones, whose
- * frame Y points at; nothing else is kept in registers across a call.
- * See docs/DESIGN.md.
+ * Binary operators evaluate the right operand first and push it (PSHB, or
+ * PSHB PSHA: a word is big-endian on the stack), unless it is a constant
+ * or a variable of the operation's width, in which case it is used
+ * directly as the instruction operand; then the left operand, and the two
+ * are combined through TSX (the 6801 has no n,S addressing): the operand
+ * pushed last is at 0,X.  `depth` counts the bytes pushed at each point.
+ * X is a scratch register: nothing is kept in it across the evaluation of
+ * an expression.  Procedures use static parameter/local slots.
+ * See docs/DESIGN.md and docs/plmc01.md, "Generated code".
  */
 #include "codegen.h"
 #include "lexer.h"
@@ -20,6 +23,13 @@
 static FILE *out;
 static int label_no;
 static int last_comment_line, last_comment_file;
+
+/* Bytes the code of the current statement has pushed so far (operands,
+   arguments, saved values), as the code runs at the point being emitted.
+   Every statement starts and ends at 0.  A byte pushed k bytes before the
+   last one is at k,X after TSX: REENTRANT frames (milestone M4) are to be
+   reached that way, at their offset plus `depth`. */
+static int depth;
 
 static int new_label(void)
 {
@@ -60,47 +70,43 @@ static void emit_source(Loc loc)
         fprintf(out, "; %d: %s\n", loc.line, text);
 }
 
-static const Symbol *find_var(const char *name)
-{
-    for (int i = 0; i < sema_vars.len; i++) {
-        const Symbol *v = sema_vars.items[i];
-        if (!strcmp(v->asm_name, name))
-            return v;
-    }
-    return NULL;
-}
-
 static int in_frame(const Symbol *v)
 {
     return v && v->storage == ST_FRAME;
 }
 
-/* operand naming a variable, or the byte `offset` bytes into it: absolute,
-   or relative to Y (the frame) for a REENTRANT procedure's variable */
+/* operand naming a variable, or the byte `offset` bytes into it (direct or
+   extended addressing: as01 chooses direct for an address in page zero) */
 static const char *var_ref(const char *name, unsigned offset)
 {
     static char bufs[4][80];
     static int k;
     char *b = bufs[k++ & 3];
-    char off[16] = "";
 
     if (offset)
-        snprintf(off, sizeof off, "+%u", offset & 0xffff);
-    const Symbol *v = find_var(name);
-    snprintf(b, sizeof bufs[0], "%s%s%s", name, off, in_frame(v) ? ",Y" : "");
+        snprintf(b, sizeof bufs[0], "%s+%u", name, offset & 0xffff);
+    else
+        snprintf(b, sizeof bufs[0], "%s", name);
     return b;
 }
 
 /* the names this module uses but other modules define (the runtime, the
-   hooks, EXTERNAL procedures and labels): IMPORTed at the end */
-static Vec imports;
+   hooks, EXTERNAL procedures and labels): IMPORTed at the end, under the
+   location counter that defines them (ld01 warns otherwise): code in
+   .TEXT, RT_CDST in .BSS */
+static Vec imports, bss_imports;
+
+static void add_name(Vec *v, const char *name)
+{
+    for (int i = 0; i < v->len; i++)
+        if (!strcmp(v->items[i], name))
+            return;
+    vec_push(v, (void *)name);
+}
 
 static void need(const char *name)
 {
-    for (int i = 0; i < imports.len; i++)
-        if (!strcmp(imports.items[i], name))
-            return;
-    vec_push(&imports, (void *)name);
+    add_name(&imports, name);
 }
 
 /* a symbol's label, noting it if another module defines it */
@@ -112,15 +118,16 @@ static const char *ext(const Symbol *s)
     return s->asm_name;
 }
 
-/* call or jump to a label */
+/* call or jump to a label: as01 makes LBSR/LBRA a BSR/BRA when the target
+   is in reach, and a JSR/JMP otherwise (and for an import) */
 static void emit_call(const char *label)
 {
-    emit("JSR\t%s", label);
+    emit("LBSR\t%s", label);
 }
 
 static void emit_jump(const char *label)
 {
-    emit("JMP\t%s", label);
+    emit("LBRA\t%s", label);
 }
 
 /* the same for a routine of the runtime or the hooks */
@@ -133,6 +140,52 @@ static void call_rt(const char *label)
 static int width(Type t)
 {
     return t == TY_BYTE ? 8 : 16;
+}
+
+/* --------------------------------------------------------------- stack */
+
+/* push B, or D (low byte first, so the word is big-endian in memory) */
+static void push(int w)
+{
+    emit("PSHB");
+    if (w == 16)
+        emit("PSHA");
+    depth += w / 8;
+}
+
+static void pull(int w)
+{
+    if (w == 16)
+        emit("PULA");
+    emit("PULB");
+    depth -= w / 8;
+}
+
+/* drop n pushed bytes; leaves A, B and CC alone (PULX and INS change no
+   flags), but not X */
+static void drop_bytes(int n)
+{
+    depth -= n;
+    for (; n >= 2; n -= 2)
+        emit("PULX");
+    if (n)
+        emit("INS");
+}
+
+/* X = D, through the stack (the 6801 has no TFR); D is kept */
+static void d_to_x(void)
+{
+    emit("PSHB");
+    emit("PSHA");
+    emit("PULX");
+}
+
+/* D = X, through the stack */
+static void x_to_d(void)
+{
+    emit("PSHX");
+    emit("PULA");
+    emit("PULB");
 }
 
 /* ------------------------------------------------------------- operands */
@@ -148,16 +201,18 @@ typedef struct Opnd {
 
 enum { WHOLE, HIGH, LOW };
 
-/* operand text; part selects the high or low byte of a 16-bit operand */
+/* operand text; part selects the high or low byte of a 16-bit operand.
+   A stacked operand is on top of the stack, reached through X after
+   opnd_begin()'s TSX. */
 static const char *opnd_text(const Opnd *o, int w, int part)
 {
     static char buf[80];
 
     switch (o->kind) {
     case OPND_STACK:
-        return w == 16 && part == WHOLE ? ",S++" : ",S+";
+        return w == 16 && part == LOW ? "1,X" : "0,X";
     case OPND_MEM:
-        return var_ref(o->name, o->value + (part == LOW));
+        return var_ref(o->name, o->value + (w == 16 && part == LOW));
     default:
         if (w == 16 && part == WHOLE)
             snprintf(buf, sizeof buf, "#$%04X", o->value & 0xffff);
@@ -166,6 +221,21 @@ static const char *opnd_text(const Opnd *o, int w, int part)
                      (part == HIGH ? o->value >> 8 : o->value) & 0xff);
         return buf;
     }
+}
+
+/* before the instructions that use operand o: X = S + 1 points at a
+   stacked one */
+static void opnd_begin(const Opnd *o)
+{
+    if (o->kind == OPND_STACK)
+        emit("TSX");
+}
+
+/* after them: drop a stacked w-bit operand (CC, A and B are kept) */
+static void opnd_end(const Opnd *o, int w)
+{
+    if (o->kind == OPND_STACK)
+        drop_bytes(w / 8);
 }
 
 static int is_var(const Expr *e)
@@ -222,34 +292,30 @@ static int fixed_location(const Expr *e, unsigned *offset)
     return !e->sym->base && const_offset(e, offset);
 }
 
-/* the same for a BASED variable: reached as `offset,X` once X holds the
-   base (gen_base_x) */
+/* the same for a BASED variable: reached as `n,X` once based_x() has
+   loaded X */
 static int based_location(const Expr *e, unsigned *offset)
 {
     return e->sym->base && const_offset(e, offset);
 }
 
-static const char *x_offset(unsigned offset)
+/* Load X for the byte `off` bytes into BASED variable sym, and return the
+   n for `n,X`.  An indexed offset is 0 to 255 on the 6801, so a larger one
+   is added to the base in D, which is saved around that if keep_d. */
+static unsigned based_x(const Symbol *sym, unsigned off, int keep_d)
 {
-    static char buf[16];
-
-    if (offset)
-        snprintf(buf, sizeof buf, "%u,X", offset & 0xffff);
-    else
-        strcpy(buf, ",X");
-    return buf;
-}
-
-/* X = the address of the start of variable sym: the value of its base if
-   it is BASED, otherwise its own location.  D is not changed. */
-static void gen_base_x(const Symbol *sym)
-{
-    if (sym->base)
+    if (off <= 255) {
         emit("LDX\t%s", var_ref(sym->base->asm_name, 0));
-    else if (in_frame(sym))
-        emit("LEAX\t%s", var_ref(sym->asm_name, 0));
-    else
-        emit("LDX\t#%s", sym->asm_name);
+        return off;
+    }
+    if (keep_d)
+        push(16);
+    emit("LDD\t%s", var_ref(sym->base->asm_name, 0));
+    emit("ADDD\t#%u", off & 0xffff);
+    d_to_x();
+    if (keep_d)
+        pull(16);
+    return 0;
 }
 
 /* can e be used directly as a w-bit instruction operand? */
@@ -299,23 +365,18 @@ static void gen_expr(const Expr *e);
 /* evaluate e and widen it to w bits */
 static void gen_as(const Expr *e, int w)
 {
+    if (w == 16 && e->kind == E_NUM) {      /* a BYTE constant, as a word */
+        emit("LDD\t#$%04X", e->value);
+        return;
+    }
     gen_expr(e);
     if (w == 16 && e->type == TY_BYTE)
         emit("CLRA");
 }
 
-static void push(int w)
-{
-    emit(w == 8 ? "PSHS\tB" : "PSHS\tD");
-}
-
-static void pull(int w)
-{
-    emit(w == 8 ? "PULS\tB" : "PULS\tD");
-}
-
 /* evaluate lhs into the accumulator and describe rhs as an operand,
-   both at width w */
+   both at width w; the caller brackets its use of the operand with
+   opnd_begin() and opnd_end() */
 static void gen_operands(const Expr *lhs, const Expr *rhs, int w, Opnd *o)
 {
     if (simple_operand(rhs, w, o)) {
@@ -326,24 +387,6 @@ static void gen_operands(const Expr *lhs, const Expr *rhs, int w, Opnd *o)
     push(w);
     gen_as(lhs, w);
     o->kind = OPND_STACK;
-}
-
-/* lhs into X and rhs into D, both 16-bit, for RT_MUL16 / RT_DIV16 */
-static void gen_x_d(const Expr *lhs, const Expr *rhs)
-{
-    Opnd o;
-
-    if (simple_operand(rhs, 16, &o)) {
-        gen_as(lhs, 16);
-        emit("TFR\tD,X");
-        emit("LDD\t%s", opnd_text(&o, 16, WHOLE));
-        return;
-    }
-    gen_as(rhs, 16);
-    push(16);
-    gen_as(lhs, 16);
-    emit("TFR\tD,X");
-    pull(16);
 }
 
 static const char *branch_for(Op op)
@@ -370,38 +413,51 @@ static Op inverse(Op op)
     }
 }
 
-/* compare lhs with rhs, setting CC for an unsigned branch */
+/* compare lhs with rhs, setting CC for an unsigned branch: CMPB, or for
+   16 bits SUBD (the 6801 has no CMPD; D is lost) */
 static void gen_compare(const Expr *e)
 {
     int w = e->lhs->type == TY_BYTE && e->rhs->type == TY_BYTE ? 8 : 16;
     Opnd o;
 
     gen_operands(e->lhs, e->rhs, w, &o);
-    emit("%s\t%s", w == 8 ? "CMPB" : "CMPD", opnd_text(&o, w, WHOLE));
+    opnd_begin(&o);
+    emit("%s\t%s", w == 8 ? "CMPB" : "SUBD", opnd_text(&o, w, WHOLE));
+    opnd_end(&o, w);
 }
 
 /* D = D * n, for an element size n */
 static void scale_d(unsigned n)
 {
     if (n && !(n & (n - 1))) {              /* a power of two: shift */
-        for (; n > 1; n >>= 1) {
-            emit("LSLB");
-            emit("ROLA");
-        }
+        for (; n > 1; n >>= 1)
+            emit("ASLD");
         return;
     }
-    emit("TFR\tD,X");
-    emit("LDD\t#%u", n);
-    call_rt("RT_MUL16");
+    emit("LDX\t#%u", n);                    /* X * D, and the product is */
+    call_rt("RT_MUL16");                    /* the same either way round */
+}
+
+/* D = subscript sub (any type) times n */
+static void gen_scaled(const Expr *sub, unsigned n)
+{
+    if (sub->type == TY_BYTE && n <= 255 && (n & (n - 1))) {
+        gen_expr(sub);                      /* 8 x 8 bits: MUL */
+        emit("LDAA\t#%u", n);
+        emit("MUL");
+        return;
+    }
+    gen_as(sub, 16);
+    scale_d(n);
 }
 
 /* element or member with a computed subscript: leave its byte offset from
-   the start of the variable in D, and the variable's address in X */
-static void gen_elem_offset(const Expr *e)
+   the start of the variable in D, but for a constant part, returned */
+static unsigned gen_elem_offset(const Expr *e)
 {
     if (e->kind == E_INDEX) {
-        gen_as(e->lhs, 16);
-        scale_d(elem_size(e));
+        gen_scaled(e->lhs, elem_size(e));
+        return 0;
     } else {                                /* E_MEMBER */
         const Member *m = e->member;
         unsigned long c = m->offset;
@@ -410,8 +466,7 @@ static void gen_elem_offset(const Expr *e)
             if (e->lhs->kind == E_NUM) {
                 c += (unsigned long)e->lhs->value * e->sym->st->size;
             } else {
-                gen_as(e->lhs, 16);
-                scale_d(e->sym->st->size);
+                gen_scaled(e->lhs, e->sym->st->size);
                 have = 1;
             }
         }
@@ -421,20 +476,57 @@ static void gen_elem_offset(const Expr *e)
             } else {
                 if (have)
                     push(16);
-                gen_as(e->rhs, 16);
-                scale_d(type_size(m->type));
-                if (have)
-                    emit("ADDD\t,S++");
+                gen_scaled(e->rhs, type_size(m->type));
+                if (have) {
+                    emit("TSX");
+                    emit("ADDD\t0,X");
+                    drop_bytes(2);
+                }
                 have = 1;
             }
         }
         c &= 0xffff;
-        if (!have)
+        if (!have) {
             emit("LDD\t#%lu", c);
-        else if (c)
-            emit("ADDD\t#%lu", c);
+            return 0;
+        }
+        return (unsigned)c;
     }
-    gen_base_x(e->sym);                     /* after any RT_MUL16, which uses X */
+}
+
+/* D = the address of an element or member with a computed subscript */
+static void gen_elem_addr(const Expr *e)
+{
+    unsigned c = gen_elem_offset(e);
+
+    if (e->sym->base) {
+        if (c)
+            emit("ADDD\t#%u", c);
+        emit("ADDD\t%s", var_ref(e->sym->base->asm_name, 0));
+    } else {
+        emit("ADDD\t#%s", var_ref(e->sym->asm_name, c));
+    }
+}
+
+/* X = the address of an element or member with a computed subscript.
+   A BYTE subscript of an array of 1 to 4-byte elements is added to the
+   start with ABX; otherwise the address is computed in D.  D is lost. */
+static void gen_elem_x(const Expr *e)
+{
+    unsigned n = elem_size(e);
+
+    if (e->kind == E_INDEX && e->lhs->type == TY_BYTE && n <= 4) {
+        gen_expr(e->lhs);
+        if (e->sym->base)
+            emit("LDX\t%s", var_ref(e->sym->base->asm_name, 0));
+        else
+            emit("LDX\t#%s", e->sym->asm_name);
+        while (n--)
+            emit("ABX");
+        return;
+    }
+    gen_elem_addr(e);
+    d_to_x();
 }
 
 /* constant lists of .(...) operands, emitted with the code */
@@ -471,14 +563,7 @@ static void gen_addr(const Expr *e)
         return;
     }
     if (fixed_location(v, &off)) {
-        if (in_frame(v->sym)) {
-            emit("LEAX\t%s", var_ref(v->sym->asm_name, off));
-            emit("TFR\tX,D");
-        } else if (off) {
-            emit("LDD\t#%s+%u", v->sym->asm_name, off);
-        } else {
-            emit("LDD\t#%s", v->sym->asm_name);
-        }
+        emit("LDD\t#%s", var_ref(v->sym->asm_name, off));
         return;
     }
     if (based_location(v, &off)) {              /* the base's value */
@@ -487,9 +572,7 @@ static void gen_addr(const Expr *e)
             emit("ADDD\t#%u", off);
         return;
     }
-    gen_elem_offset(v);                         /* computed subscript */
-    emit("LEAX\tD,X");
-    emit("TFR\tX,D");
+    gen_elem_addr(v);                           /* computed subscript */
 }
 
 static void gen_call(const Expr *e);
@@ -498,22 +581,23 @@ static void gen_call(const Expr *e);
    PLUS MINUS SCL SCR and DEC, and only as far as the program needs them,
    RT_CC keeps the carry in bit 0 (ROL puts C there without touching any
    register; LSR gets it back) or, for a BYTE operation when DEC needs the
-   half carry too, the whole CC (TFR CC,A: A is free in BYTE code); and
-   RT_RES keeps the result (a BYTE twice, so its sign is bit 7 of either). */
+   half carry too, the whole CC (TPA: A is free in BYTE code; H is bit 5,
+   C bit 0); and RT_RES keeps the result (a BYTE twice, so its sign is
+   bit 7 of either). */
 static void save_flags(int w)
 {
     if (sema_carry || sema_half) {
         if (w == 8 && sema_half) {
-            emit("TFR\tCC,A");
-            emit("STA\t%s\t\t; keep C and H", var_ref("RT_CC", 0));
+            emit("TPA");
+            emit("STAA\t%s\t\t; keep C and H", var_ref("RT_CC", 0));
         } else {
             emit("ROL\t%s\t\t; keep the carry", var_ref("RT_CC", 0));
         }
     }
     if (sema_result) {
         if (w == 8) {
-            emit("STB\t%s\t\t; keep the result", var_ref("RT_RES", 0));
-            emit("STB\t%s", var_ref("RT_RES", 1));
+            emit("STAB\t%s\t\t; keep the result", var_ref("RT_RES", 0));
+            emit("STAB\t%s", var_ref("RT_RES", 1));
         } else {
             emit("STD\t%s\t\t; keep the result", var_ref("RT_RES", 0));
         }
@@ -524,6 +608,24 @@ static void save_flags(int w)
 static void load_carry(void)
 {
     emit("LSR\t%s\t\t; C = the last carry", var_ref("RT_CC", 0));
+}
+
+/* X = lhs and D = rhs, both 16-bit, for RT_DIV16 */
+static void gen_x_d(const Expr *lhs, const Expr *rhs)
+{
+    Opnd o;
+
+    if (simple_operand(rhs, 16, &o)) {
+        gen_as(lhs, 16);
+        d_to_x();
+        emit("LDD\t%s", opnd_text(&o, 16, WHOLE));
+        return;
+    }
+    gen_as(rhs, 16);
+    push(16);
+    gen_as(lhs, 16);
+    d_to_x();
+    pull(16);
 }
 
 static void gen_binary(const Expr *e)
@@ -538,7 +640,7 @@ static void gen_binary(const Expr *e)
         emit("CLRB");
         emit("BRA\tL%d", end);
         emit_label(t);
-        emit("LDB\t#$FF");
+        emit("LDAB\t#$FF");
         emit_label(end);
         return;
     }
@@ -548,19 +650,29 @@ static void gen_binary(const Expr *e)
         if (e->lhs->type == TY_BYTE && e->rhs->type == TY_BYTE) {
             if (simple_operand(e->rhs, 8, &o)) {
                 gen_expr(e->lhs);
-                emit("TFR\tB,A");
-                emit("LDB\t%s", opnd_text(&o, 8, WHOLE));
+                emit("TBA");
+                emit("LDAB\t%s", opnd_text(&o, 8, WHOLE));
             } else {
                 gen_expr(e->rhs);
                 push(8);
                 gen_expr(e->lhs);
-                emit("TFR\tB,A");
+                emit("TBA");
                 pull(8);
             }
             emit("MUL");
             return;
         }
-        gen_x_d(e->lhs, e->rhs);
+        /* RT_MUL16 multiplies X by D: the right operand goes in X */
+        if (simple_operand(e->rhs, 16, &o)) {
+            gen_as(e->lhs, 16);
+            emit("LDX\t%s", opnd_text(&o, 16, WHOLE));
+        } else {
+            gen_as(e->rhs, 16);
+            push(16);
+            gen_as(e->lhs, 16);
+            emit("PULX");
+            depth -= 2;
+        }
         call_rt("RT_MUL16");
         return;
     case OP_DIV:
@@ -568,43 +680,40 @@ static void gen_binary(const Expr *e)
         gen_x_d(e->lhs, e->rhs);
         call_rt("RT_DIV16");
         if (e->op == OP_MOD)
-            emit("TFR\tX,D");
+            x_to_d();
         return;
     default:
         break;
     }
 
     gen_operands(e->lhs, e->rhs, w, &o);
+    opnd_begin(&o);
     switch (e->op) {
     case OP_ADD:
-        emit("%s\t%s", w == 8 ? "ADDB" : "ADDD", opnd_text(&o, w, WHOLE));
+    case OP_SUB: {
+        const char *mn = e->op == OP_ADD ? "ADD" : "SUB";
+        emit("%s%s\t%s", mn, w == 8 ? "B" : "D", opnd_text(&o, w, WHOLE));
+        opnd_end(&o, w);
         save_flags(w);
         break;
-    case OP_SUB:
-        emit("%s\t%s", w == 8 ? "SUBB" : "SUBD", opnd_text(&o, w, WHOLE));
-        save_flags(w);
-        break;
+    }
     case OP_PLUS:
     case OP_MINUS: {
         const char *mn = e->op == OP_PLUS ? "ADC" : "SBC";
         load_carry();
-        if (w == 8)
-            emit("%sB\t%s", mn, opnd_text(&o, 8, WHOLE));
-        else if (o.kind == OPND_STACK) {    /* low byte first: 1,S then ,S */
-            emit("%sB\t1,S", mn);
-            emit("%sA\t,S++", mn);
-        } else {
-            emit("%sB\t%s", mn, opnd_text(&o, 16, LOW));
+        emit("%sB\t%s", mn, opnd_text(&o, w, w == 16 ? LOW : WHOLE));
+        if (w == 16)
             emit("%sA\t%s", mn, opnd_text(&o, 16, HIGH));
-        }
+        opnd_end(&o, w);
         save_flags(w);
         break;
     }
     default: {
-        const char *mn = e->op == OP_AND ? "AND" : e->op == OP_OR ? "OR" : "EOR";
+        const char *mn = e->op == OP_AND ? "AND" : e->op == OP_OR ? "ORA" : "EOR";
         if (w == 16)
             emit("%sA\t%s", mn, opnd_text(&o, w, HIGH));
         emit("%sB\t%s", mn, opnd_text(&o, w, w == 16 ? LOW : WHOLE));
+        opnd_end(&o, w);
         break;
     }
     }
@@ -615,21 +724,14 @@ static void shift_step(Builtin b, int w)
 {
     switch (b) {
     case BI_SHL:
-        emit("LSLB");
-        if (w == 16)
-            emit("ROLA");
+        emit(w == 16 ? "ASLD" : "ASLB");
         break;
     case BI_SHR:
-        if (w == 16) {
-            emit("LSRA");
-            emit("RORB");
-        } else {
-            emit("LSRB");
-        }
+        emit(w == 16 ? "LSRD" : "LSRB");
         break;
     default:                            /* the bit that leaves comes back in */
-        emit("TFR\tB,A");
-        emit(b == BI_ROL ? "LSLA" : "LSRA");
+        emit("TBA");
+        emit(b == BI_ROL ? "ASLA" : "LSRA");
         emit(b == BI_ROL ? "ROLB" : "RORB");
         break;
     }
@@ -650,8 +752,10 @@ static void carry_step(Builtin b, int w)
 }
 
 /* SCL, SCR (manual 12.3): rotations through the carry, 9 or 17 bits.
-   The kept carry goes in and the last bit out is kept; the loop's TST and
-   DEC leave C alone. */
+   The kept carry goes in and the last bit out is kept.  A computed count
+   is counted down on the stack with INC and DEC, which leave C alone (the
+   6801's TST clears it): INC first, so that the loop's DEC and BEQ end it
+   after count passes. */
 static void gen_carry_rotate(const Expr *e)
 {
     int w = width(e->type);
@@ -669,15 +773,16 @@ static void gen_carry_rotate(const Expr *e)
     gen_as(e->rhs, 8);
     push(8);
     gen_expr(e->lhs);
+    emit("TSX");
     load_carry();
-    emit("TST\t,S");
-    emit("BEQ\tL%d", end);
+    emit("INC\t0,X");
     emit_label(top);
+    emit("DEC\t0,X");
+    emit("BEQ\tL%d", end);
     carry_step(e->builtin, w);
-    emit("DEC\t,S");
-    emit("BNE\tL%d", top);
+    emit("BRA\tL%d", top);
     emit_label(end);
-    emit("LEAS\t1,S");                 /* LEAS leaves C alone */
+    drop_bytes(1);                      /* INS leaves C alone */
     save_flags(w);
 }
 
@@ -695,75 +800,73 @@ static void gen_builtin(const Expr *e)
         return;
     case BI_HIGH:
         gen_expr(e->lhs);
-        emit(e->lhs->type == TY_BYTE ? "CLRB" : "TFR\tA,B");
+        emit(e->lhs->type == TY_BYTE ? "CLRB" : "TAB");
         return;
     case BI_DOUBLE:
         gen_as(e->lhs, 16);
         return;
-    case BI_STACKPTR:
-        emit("TFR\tS,D");
+    case BI_STACKPTR:                   /* D = S: TSX gives S + 1 */
+        emit("TSX");
+        emit("DEX");
+        x_to_d();
         return;
     case BI_CARRY:                      /* 0FFH if bit 0 is set */
-        emit("LDB\t%s", var_ref("RT_CC", 0));
+        emit("LDAB\t%s", var_ref("RT_CC", 0));
         emit("ANDB\t#1");
         emit("NEGB");
         return;
-    case BI_ZERO:                       /* CMPD #1 borrows only for 0 */
+    case BI_ZERO:                       /* SUBD #1 borrows only for 0; */
         emit("LDD\t%s", var_ref("RT_RES", 0));
-        emit("CMPD\t#1");
-        emit("TFR\tCC,B");
-        emit("ANDB\t#1");
-        emit("NEGB");
+        emit("SUBD\t#1");
+        emit("LDAB\t#0");               /* LDAB leaves C alone, and */
+        emit("SBCB\t#0");               /* 0 - C is 0FFH or 0 */
         return;
     case BI_SIGN:                       /* the top bit, everywhere */
-        emit("LDB\t%s", var_ref("RT_RES", 0));
-        emit("SEX");
-        emit("TFR\tA,B");
+        emit("LDAB\t%s", var_ref("RT_RES", 0));
+        emit("ASLB");
+        emit("LDAB\t#0");
+        emit("SBCB\t#0");
         return;
     case BI_PARITY:
-        emit("LDB\t%s", var_ref("RT_RES", 1));
+        emit("LDAB\t%s", var_ref("RT_RES", 1));
         call_rt("RT_PARITY");
         return;
     case BI_DEC:
-        /* DAA with the kept carry and half carry; I and F stay as they are */
+        /* DAA with the kept carry and half carry; I stays as it is */
         gen_as(e->lhs, 8);
-        emit("TFR\tCC,A");
-        emit("ANDA\t#$DE");
-        emit("PSHS\tA");
-        emit("LDA\t%s", var_ref("RT_CC", 0));
+        emit("LDAA\t%s", var_ref("RT_CC", 0));
         emit("ANDA\t#$21");
-        emit("ORA\t,S+");
-        emit("TFR\tA,CC");
-        emit("TFR\tB,A");
+        emit("PSHA");
+        depth++;
+        emit("TPA");
+        emit("ANDA\t#$DE");
+        emit("TSX");
+        emit("ORAA\t0,X");
+        drop_bytes(1);
+        emit("TAP");
+        emit("TBA");
         emit("DAA");
-        emit("TFR\tA,B");
+        emit("TAB");                    /* leaves C and H alone */
         save_flags(8);
         return;
     case BI_TIME:
         gen_as(e->lhs, 8);
         call_rt("RT_TIME");
         return;
-    case BI_MOVE: {
-        /* RT_COPY: D bytes from X to Y.  Y may be a frame pointer. */
-        int skip = new_label();
-        if (sema_reentrant)
-            emit("PSHS\tY");
-        gen_as(e->args.items[0], 16);
+    case BI_MOVE:
+        /* RT_COPY: D bytes from X to the address in RT_CDST */
+        gen_as(e->args.items[0], 16);   /* count */
         push(16);
-        gen_as(e->args.items[1], 16);
+        gen_as(e->args.items[1], 16);   /* source */
         push(16);
-        gen_as(e->args.items[2], 16);
-        emit("TFR\tD,Y");
-        emit("PULS\tX");
+        gen_as(e->args.items[2], 16);   /* destination */
+        add_name(&bss_imports, "RT_CDST");
+        emit("STD\tRT_CDST");
+        emit("PULX");
+        depth -= 2;
         pull(16);
-        emit("CMPD\t#0");
-        emit("BEQ\tL%d", skip);
         call_rt("RT_COPY");
-        emit_label(skip);
-        if (sema_reentrant)
-            emit("PULS\tY");
         return;
-    }
     case BI_SCL:
     case BI_SCR:
         gen_carry_rotate(e);
@@ -780,7 +883,7 @@ static void gen_builtin(const Expr *e)
             return;
         }
         if (shift && w == 16 && n >= 8) {   /* a whole byte at once */
-            emit(b == BI_SHL ? "TFR\tB,A" : "TFR\tA,B");
+            emit(b == BI_SHL ? "TBA" : "TAB");
             emit(b == BI_SHL ? "CLRB" : "CLRA");
             n -= 8;
         }
@@ -801,14 +904,15 @@ static void gen_builtin(const Expr *e)
     gen_as(e->rhs, 8);
     push(8);
     gen_expr(e->lhs);
-    emit("TST\t,S");
+    emit("TSX");
+    emit("TST\t0,X");
     emit("BEQ\tL%d", end);
     emit_label(top);
     shift_step(b, w);
-    emit("DEC\t,S");
+    emit("DEC\t0,X");
     emit("BNE\tL%d", top);
     emit_label(end);
-    emit("LEAS\t1,S");
+    drop_bytes(1);
 }
 
 static void gen_expr(const Expr *e)
@@ -816,7 +920,7 @@ static void gen_expr(const Expr *e)
     switch (e->kind) {
     case E_NUM:
         if (e->type == TY_BYTE)
-            emit("LDB\t#$%02X", e->value);
+            emit("LDAB\t#$%02X", e->value);
         else
             emit("LDD\t#$%04X", e->value);
         break;
@@ -826,11 +930,11 @@ static void gen_expr(const Expr *e)
             break;
         }
         if (e->sym->base) {
-            gen_base_x(e->sym);
-            emit("%s\t,X", e->type == TY_BYTE ? "LDB" : "LDD");
+            emit("LDX\t%s", var_ref(e->sym->base->asm_name, 0));
+            emit("%s\t0,X", e->type == TY_BYTE ? "LDAB" : "LDD");
             break;
         }
-        emit("%s\t%s", e->type == TY_BYTE ? "LDB" : "LDD", var_ref(e->sym->asm_name, 0));
+        emit("%s\t%s", e->type == TY_BYTE ? "LDAB" : "LDD", var_ref(e->sym->asm_name, 0));
         break;
     case E_CALL:
         gen_call(e);
@@ -840,7 +944,7 @@ static void gen_expr(const Expr *e)
         if (e->op == OP_NEG) {
             if (e->type == TY_BYTE) {
                 emit("NEGB");
-            } else {
+            } else {                    /* NEGB sets C unless B was 0 */
                 emit("NEGA");
                 emit("NEGB");
                 emit("SBCA\t#0");
@@ -857,15 +961,14 @@ static void gen_expr(const Expr *e)
     case E_INDEX:
     case E_MEMBER: {
         unsigned off;
-        const char *ld = e->type == TY_BYTE ? "LDB" : "LDD";
+        const char *ld = e->type == TY_BYTE ? "LDAB" : "LDD";
         if (fixed_location(e, &off)) {
             emit("%s\t%s", ld, var_ref(e->sym->asm_name, off));
         } else if (based_location(e, &off)) {
-            gen_base_x(e->sym);
-            emit("%s\t%s", ld, x_offset(off));
+            emit("%s\t%u,X", ld, based_x(e->sym, off, 0));
         } else {
-            gen_elem_offset(e);
-            emit("%s\tD,X", ld);
+            gen_elem_x(e);
+            emit("%s\t0,X", ld);
         }
         break;
     }
@@ -885,32 +988,14 @@ static void gen_call(const Expr *e)
     int n = e->args.len;
 
     if (p->external) {
-        /* hook ABI: every argument pushed as a word, last one also in D.
-           Hooks may change Y, a REENTRANT procedure's frame pointer. */
-        if (sema_reentrant)
-            emit("PSHS\tY");
+        /* hook ABI: every argument pushed as a word, the last one also in
+           D; the caller drops them (PULX leaves the result in D alone) */
         for (int i = 0; i < n; i++) {
             gen_as(e->args.items[i], 16);
             push(16);
         }
         emit_call(ext(p->sym));
-        if (n)
-            emit("LEAS\t%d,S", 2 * n);
-        if (sema_reentrant)
-            emit("PULS\tY");               /* leaves B/D (the result) alone */
-        return;
-    }
-
-    if (p->reentrant) {
-        /* arguments on the stack, first one deepest; see layout_frame */
-        for (int i = 0; i < n; i++) {
-            const Symbol *param = ((VarDecl *)p->params.items[i])->sym;
-            gen_as(e->args.items[i], width(param->type));
-            push(width(param->type));
-        }
-        emit_call(p->sym->asm_name);
-        if (p->arg_size)
-            emit("LEAS\t%u,S", p->arg_size);
+        drop_bytes(2 * n);
         return;
     }
 
@@ -922,7 +1007,7 @@ static void gen_call(const Expr *e)
         for (int i = 0; i < n; i++) {
             const Symbol *param = ((VarDecl *)p->params.items[i])->sym;
             gen_as(e->args.items[i], width(param->type));
-            emit("%s\t%s", param->type == TY_BYTE ? "STB" : "STD",
+            emit("%s\t%s", param->type == TY_BYTE ? "STAB" : "STD",
                  var_ref(param->asm_name, 0));
         }
     } else {
@@ -935,7 +1020,7 @@ static void gen_call(const Expr *e)
         for (int i = n - 1; i >= 0; i--) {
             const Symbol *param = ((VarDecl *)p->params.items[i])->sym;
             pull(width(param->type));
-            emit("%s\t%s", param->type == TY_BYTE ? "STB" : "STD",
+            emit("%s\t%s", param->type == TY_BYTE ? "STAB" : "STD",
                  var_ref(param->asm_name, 0));
         }
     }
@@ -960,28 +1045,6 @@ static void gen_cond_false(const Expr *e, int false_label)
 static void gen_block(const Block *b);
 static void gen_stmt(const Stmt *s);
 
-static const char *const int_name[INTERRUPTS] = { "IRQ", "FIRQ", "NMI" };
-static const unsigned int_vector[INTERRUPTS] = { 0xfff8, 0xfff6, 0xfffc };
-
-static int has_interrupts(void)
-{
-    for (int n = 0; n < INTERRUPTS; n++)
-        if (sema_interrupt[n])
-            return 1;
-    return 0;
-}
-
-/* return from a procedure; B/D (the result) are left alone */
-static void gen_epilogue(const Proc *p)
-{
-    if (p->reentrant) {
-        emit("LEAS\t%u,Y", p->frame_size);  /* S = Y + locals: the caller's Y */
-        emit("PULS\tY,PC");
-    } else {
-        emit("RTS");
-    }
-}
-
 /* DO var = from TO to [BY by]; body END  (PL/M-80 manual 5.1.4):
    from is evaluated once; to is evaluated and compared before every pass
    (exit when var > to); by (default 1) is evaluated after every pass and
@@ -991,8 +1054,8 @@ static void gen_iter(const Stmt *s)
 {
     const char *name = s->var->sym->asm_name;
     int w = width(s->var->type);
-    const char *ld = w == 8 ? "LDB" : "LDD", *st = w == 8 ? "STB" : "STD";
-    const char *cmp = w == 8 ? "CMPB" : "CMPD", *add = w == 8 ? "ADDB" : "ADDD";
+    const char *ld = w == 8 ? "LDAB" : "LDD", *st = w == 8 ? "STAB" : "STD";
+    const char *cmp = w == 8 ? "CMPB" : "SUBD", *add = w == 8 ? "ADDB" : "ADDD";
     int top = new_label(), end = new_label();
     Opnd o;
 
@@ -1024,32 +1087,46 @@ static void gen_iter(const Stmt *s)
     emit_label(end);
 }
 
-/* DO CASE sel; s0; s1; ... END: a jump table of offsets relative to the
-   table itself, so the code stays position-independent.  A selector out of
-   range (undefined in PL/M) runs no case. */
+/* DO CASE sel; s0; s1; ... END: a table of the cases' addresses, indexed
+   through X (the 6801 has no PC-relative addressing; ld01 relocates the
+   table).  A selector out of range (undefined in PL/M) runs no case. */
 static void gen_case(const Stmt *s)
 {
     const Vec *cases = &s->block->stmts;
+    int n = cases->len;
     int end = new_label(), tab = new_label();
-    int *lab = xmalloc((cases->len ? cases->len : 1) * sizeof *lab);
+    int *lab = xmalloc((n ? n : 1) * sizeof *lab);
 
-    gen_as(s->expr, 16);
-    emit("CMPD\t#%d", cases->len);
-    emit("LBHS\tL%d", end);
-    emit("LSLB");
-    emit("ROLA");
-    emit("LEAX\tL%d,PCR", tab);
-    emit("LDD\tD,X");
-    emit("JMP\tD,X");
-    emit_label(tab);
-    for (int i = 0; i < cases->len; i++) {
-        lab[i] = new_label();
-        emit("FDB\tL%d-L%d", lab[i], tab);
+    if (s->expr->type == TY_BYTE) {
+        gen_expr(s->expr);
+        if (n < 256) {
+            emit("CMPB\t#%d", n);
+            emit("LBHS\tL%d", end);
+        }
+        emit("LDX\t#L%d", tab);
+        emit("ABX");
+        emit("ABX");
+    } else {
+        /* D - n borrows if D < n; then 2 * (D - n) + table + 2n is the
+           entry's address (mod 2^16) */
+        gen_as(s->expr, 16);
+        emit("SUBD\t#%d", n);
+        emit("LBHS\tL%d", end);
+        emit("ASLD");
+        emit("ADDD\t#L%d+%d", tab, 2 * n);
+        d_to_x();
     }
-    for (int i = 0; i < cases->len; i++) {
+    emit("LDX\t0,X");
+    emit("JMP\t0,X");
+    emit_label(tab);
+    for (int i = 0; i < n; i++) {
+        lab[i] = new_label();
+        emit("FDB\tL%d", lab[i]);
+    }
+    for (int i = 0; i < n; i++) {
         emit_label(lab[i]);
         gen_stmt(cases->items[i]);
-        if (i + 1 < cases->len)
+        if (i + 1 < n)
             emit("LBRA\tL%d", end);
     }
     emit_label(end);
@@ -1058,6 +1135,8 @@ static void gen_case(const Stmt *s)
 
 static void gen_stmt(const Stmt *s)
 {
+    if (depth)
+        fatal("internal error: stack depth %d at a statement", depth);
     if (s->kind != S_DO)
         emit_source(s->loc);
     for (int i = 0; i < s->labels.len; i++)
@@ -1074,24 +1153,25 @@ static void gen_stmt(const Stmt *s)
         w = widen || s->expr->type == TY_ADDRESS ? 16 : 8;  /* width held in B/D */
         for (int i = 0; i < s->targets.len; i++) {
             const Expr *t = s->targets.items[i];
-            const char *st = t->type == TY_BYTE ? "STB" : "STD";
+            const char *st = t->type == TY_BYTE ? "STAB" : "STD";
             unsigned off;
             if (t->sym->predef == PRE_STACKPTR) {
-                emit("TFR\tD,S");
+                /* S = D: TXS gives S = X - 1 */
+                d_to_x();
+                emit("INX");
+                emit("TXS");
                 continue;
             }
             if (fixed_location(t, &off)) {
                 emit("%s\t%s", st, var_ref(t->sym->asm_name, off));
             } else if (based_location(t, &off)) {
-                gen_base_x(t->sym);             /* leaves the value in D alone */
-                emit("%s\t%s", st, x_offset(off));
+                emit("%s\t%u,X", st, based_x(t->sym, off, 1));  /* keeps D */
             } else {
                 /* computing the element's address needs D: save the value */
                 push(w);
-                gen_elem_offset(t);
-                emit("LEAX\tD,X");
+                gen_elem_x(t);
                 pull(w);
-                emit("%s\t,X", st);
+                emit("%s\t0,X", st);
             }
         }
         break;
@@ -1102,14 +1182,12 @@ static void gen_stmt(const Stmt *s)
             break;
         }
         gen_call(s->expr);
-        if (s->expr->sym->proc->interrupt)
-            emit("ANDCC\t#$AF\t\t; a CALLed INTERRUPT procedure enables interrupts");
         break;
     case S_ENABLE:
-        emit("ANDCC\t#$AF\t\t; clear I and F");
+        emit("CLI");
         break;
     case S_DISABLE:
-        emit("ORCC\t#$50\t\t; set I and F");
+        emit("SEI");
         break;
     case S_IF: {
         int else_label = new_label();
@@ -1147,7 +1225,7 @@ static void gen_stmt(const Stmt *s)
     case S_RETURN:
         if (s->expr)
             gen_as(s->expr, width(s->proc->ret));
-        gen_epilogue(s->proc);
+        emit("RTS");
         break;
     case S_GOTO:
         /* Statements leave the stack balanced, so a jump within a procedure
@@ -1155,17 +1233,17 @@ static void gen_stmt(const Stmt *s)
            program's outer level) restores the main program's S. */
         if (s->goto_out)
             emit("LDS\t%s", var_ref("RT_MAINS", 0));
-        emit("LBRA\t%s", ext(s->expr->sym));
+        emit_jump(ext(s->expr->sym));
         break;
     case S_HALT:
-        if (has_interrupts())
-            emit("ANDCC\t#$AF\t\t; HALT enables interrupts");
         need("PLM_HALT");
         emit_jump("PLM_HALT");
         break;
     case S_NULL:
         break;
     }
+    if (depth)
+        fatal("internal error: stack depth %d after a statement", depth);
 }
 
 static void gen_block(const Block *b)
@@ -1259,8 +1337,10 @@ static void emit_initial_prologue(void)
         for (int k = 0; k < v->init_vals.len; k++)
             n += ((InitVal *)v->init_vals.items[k])->size;
         fprintf(out, "; INITIAL %s\n", v->name);
-        emit("LEAX\tL%d,PCR", tpl[i]);
-        emit("LDY\t#%s", v->asm_name);
+        add_name(&bss_imports, "RT_CDST");
+        emit("LDD\t#%s", v->asm_name);
+        emit("STD\tRT_CDST");
+        emit("LDX\t#L%d", tpl[i]);
         emit("LDD\t#%u", n);
         call_rt("RT_COPY");
         unsigned off = 0;
@@ -1466,22 +1546,10 @@ static void emit_image(const char *label, const Cell *c, unsigned n)
     fputc('\n', out);
 }
 
-/* a REENTRANT procedure's variables: offsets from Y (see layout_frame) */
-static void emit_frame(const Proc *p)
-{
-    for (int i = 0; i < sema_vars.len; i++) {
-        const Symbol *v = sema_vars.items[i];
-        if (!in_frame(v) || v->owner != p)
-            continue;
-        if (v->at)
-            fprintf(out, "%s\tEQU\t%s\n", v->asm_name, at_text(v));
-        else
-            fprintf(out, "%s\tEQU\t%u\n", v->asm_name, v->frame_off);
-    }
-}
-
 /* the variables, in declaration order (an alias may span several), then
-   the aliases, in an as09 object's .DATA */
+   the aliases, all in .DATA: loaded with the program, so a variable
+   without INITIAL starts as 0 as in plm09 (ld01's .BSS isn't loaded or
+   cleared), and INITIAL AT an alias can land in any of them */
 static void emit_variables(void)
 {
     fprintf(out, "\n; variables\n");
@@ -1555,49 +1623,30 @@ static void emit_pools(void)
 
 /* A PUBLIC procedure's entry under its own name, for callers that use the
    EXTERNAL convention (other modules, assembly code): every argument
-   pushed as a word, the last one also in D; the result in B or D.  An
-   ordinary procedure gets its arguments copied into its parameter slots
-   and is jumped to; a REENTRANT one gets them pushed again in their
-   declared widths, as its own callers do. */
+   pushed as a word, the last one also in D; the result in B or D.  The
+   arguments are copied into the parameter slots (after TSX the return
+   address is at 0,X and argument i of n at 2 + 2 * (n - 1 - i),X), and
+   the procedure is jumped to. */
 static void emit_public_entry(const Proc *p)
 {
     int n = p->params.len;
 
     fprintf(out, "\n; PUBLIC %s: called by its name with the EXTERNAL convention\n%s\n",
             p->name, p->name);
-    if (!p->reentrant) {
-        for (int i = 0; i < n; i++) {
-            const Symbol *param = ((VarDecl *)p->params.items[i])->sym;
-            int off = 2 + 2 * (n - 1 - i);          /* past the return address */
-            if (param->type == TY_BYTE) {
-                emit("LDB\t%d,S", off + 1);
-                emit("STB\t%s", var_ref(param->asm_name, 0));
-            } else {
-                emit("LDD\t%d,S", off);
-                emit("STD\t%s", var_ref(param->asm_name, 0));
-            }
-        }
-        emit_jump(p->sym->asm_name);
-        return;
-    }
-    int pushed = 0;
+    if (n)
+        emit("TSX");
     for (int i = 0; i < n; i++) {
         const Symbol *param = ((VarDecl *)p->params.items[i])->sym;
-        int off = 2 + 2 * (n - 1 - i) + pushed;
+        int off = 2 + 2 * (n - 1 - i);          /* past the return address */
         if (param->type == TY_BYTE) {
-            emit("LDB\t%d,S", off + 1);
-            emit("PSHS\tB");
-            pushed += 1;
+            emit("LDAB\t%d,X", off + 1);
+            emit("STAB\t%s", var_ref(param->asm_name, 0));
         } else {
-            emit("LDD\t%d,S", off);
-            emit("PSHS\tD");
-            pushed += 2;
+            emit("LDD\t%d,X", off);
+            emit("STD\t%s", var_ref(param->asm_name, 0));
         }
     }
-    emit_call(p->sym->asm_name);
-    if (p->arg_size)
-        emit("LEAS\t%u,S", p->arg_size);
-    emit("RTS");
+    emit_jump(p->sym->asm_name);
 }
 
 static void emit_code(const Program *prog, int with_main)
@@ -1614,13 +1663,6 @@ static void emit_code(const Program *prog, int with_main)
         emit("CLR\t%s", var_ref("RT_RES", 1));
     }
     emit_initial_prologue();
-    for (int n = 0; n < INTERRUPTS; n++) {
-        if (!sema_interrupt[n])
-            continue;
-        emit("LDX\t#RT_INT%d\t\t; install the %s handler", n, int_name[n]);
-        emit("LDB\t#%d", n);
-        call_rt("PLM_SETINT");
-    }
     gen_block(prog->body);
     emit("RTS");
 
@@ -1629,18 +1671,12 @@ procedures:
         const Proc *p = sema_procs.items[i];
         if (p->external)
             continue;
-        fprintf(out, "\n; procedure %s%s\n", p->name, p->reentrant ? " (REENTRANT)" : "");
-        if (p->reentrant)
-            emit_frame(p);
+        fprintf(out, "\n; procedure %s\n", p->name);
         fprintf(out, "%s\n", p->sym->asm_name);
-        if (p->reentrant) {
-            emit("PSHS\tY");
-            if (p->frame_size)
-                emit("LEAS\t-%u,S", p->frame_size);
-            emit("TFR\tS,Y");
-        }
         gen_block(p->body);
-        gen_epilogue(p);
+        const Vec *body = &p->body->stmts;
+        if (!body->len || ((Stmt *)body->items[body->len - 1])->kind != S_RETURN)
+            emit("RTS");
         if (p->public)
             emit_public_entry(p);
     }
@@ -1653,41 +1689,23 @@ procedures:
         fprintf(out, "%s\tEQU\t%s\t\t; LABEL PUBLIC\n", l->name, l->asm_name);
     }
 
-    /* interrupt entry points: IRQ and NMI stack every register, FIRQ only
-       PC and CC; the handler's code expects DP = 0 */
-    for (int n = 0; n < INTERRUPTS; n++) {
-        const Proc *p = sema_interrupt[n];
-        if (!p)
-            continue;
-        fprintf(out, "\n; %s handler: procedure %s (INTERRUPT %d)\nRT_INT%d\n",
-                int_name[n], p->name, n, n);
-        if (n == 1)
-            emit("PSHS\tU,Y,X,DP,D");
-        emit("CLRA");
-        emit("TFR\tA,DP");
-        if (sema_carry || sema_half) {  /* the interrupted code's flags, too */
-            emit("LDA\tRT_CC");
-            emit("PSHS\tA");
-        }
-        if (sema_result) {
-            emit("LDX\tRT_RES");
-            emit("PSHS\tX");
-        }
-        emit_call(p->sym->asm_name);
-        if (sema_result) {
-            emit("PULS\tX");
-            emit("STX\tRT_RES");
-        }
-        if (sema_carry || sema_half) {
-            emit("PULS\tA");
-            emit("STA\tRT_CC");
-        }
-        if (n == 1)
-            emit("PULS\tD,DP,X,Y,U");
-        emit("RTI\t\t\t; restores CC: interrupts enabled again");
-    }
+    emit_code_data();               /* ld01 links the runtime and the hooks */
+}
 
-    emit_code_data();               /* ld09 links the runtime and the hooks */
+/* what milestone M4 brings: rejected until then */
+static void check_not_yet(const CodegenOptions *opt)
+{
+    for (int i = 0; i < sema_procs.len; i++) {
+        const Proc *p = sema_procs.items[i];
+        if (p->reentrant)
+            error_at(p->reentrant_loc, "REENTRANT procedures are not supported yet "
+                     "(milestone M4)");
+        if (p->interrupt)
+            error_at(p->interrupt_loc, "INTERRUPT procedures are not supported yet "
+                     "(milestone M4)");
+    }
+    if (opt->vectors)
+        fatal("--vectors is not supported yet (milestone M4)");
 }
 
 void codegen(FILE *f, const Program *prog, const CodegenOptions *opt)
@@ -1695,24 +1713,24 @@ void codegen(FILE *f, const Program *prog, const CodegenOptions *opt)
     out = f;
     label_no = 0;
     npools = 0;
+    depth = 0;
     last_comment_line = last_comment_file = 0;
+    imports.len = bss_imports.len = 0;
+    check_not_yet(opt);
     tpl = xcalloc(sema_vars.len ? (size_t)sema_vars.len : 1, sizeof *tpl);
     for (int i = 0; i < sema_vars.len; i++)
         if (needs_template(sema_vars.items[i]))
             tpl[i] = new_label();
-    imports.len = 0;
     build_images();
 
-    /* an object for as09 and ld09: code, DATA, templates and constant lists
+    /* an object for as01 and ld01: code, DATA, templates and constant lists
        in .TEXT, the variables in .DATA, in declaration order (as one
-       section, so that an alias may span several; .BSS would gain nothing,
-       as objcopy09 writes it as zeros too).
-       ld09 places it and links the runtime and the hooks.  The module with
-       statements is the main module: crtplm.o calls its PLM_MAIN. */
-    fprintf(out, "; generated by plmc01 from %s (%s module, for as09 and ld09)\n", src_name,
+       section, so that an alias may span several).  ld01 places it and
+       links the runtime and the hooks.  The module with statements is the
+       main module: crtplm.o calls its PLM_MAIN. */
+    fprintf(out, "; generated by plmc01 from %s (%s module, for as01 and ld01)\n", src_name,
             sema_main ? "main" : "non-main");
     emit(".TEXT");
-    emit("SETDP\t0\t\t; crtplm.o and the interrupt entries set DP = 0");
     if (sema_main)
         emit("EXPORT\tPLM_MAIN");
     for (int i = 0; i < sema_public_procs.len; i++)
@@ -1724,29 +1742,18 @@ void codegen(FILE *f, const Program *prog, const CodegenOptions *opt)
     fprintf(out, "\n\t.DATA\n");
     emit_variables();
     if (sema_uses_memory)
-        emit("IMPORT\t__end\t\t; MEMORY (ld09 defines it with the data)");
+        emit("IMPORT\t__end\t\t; MEMORY (ld01 defines it after all data)");
 
     fprintf(out, "\n\t.TEXT\n");
     emit_pools();                   /* after anything that may use one */
-    if (opt->vectors) {
-        /* the 6809's vectors, $FFF0 to $FFFF: segment 15, which
-           runtime/vectors.ld puts there */
-        const char *v[8] = { "0", "0", "0", "0", "0", "0", "0", "RT_START" };
-        if (!sema_main)
-            fatal("--vectors is only for the main module (the one with statements)");
-        for (int n = 0; n < INTERRUPTS; n++)
-            if (sema_interrupt[n])
-                v[(int_vector[n] - 0xFFF0) / 2] = n == 0 ? "RT_INT0" : n == 1 ? "RT_INT1" : "RT_INT2";
-        need("RT_START");
-        fprintf(out, "\n; vectors: reserved, SWI3, SWI2, FIRQ, IRQ, SWI, NMI, reset\n");
-        emit("LOC\t15");
-        emit("FDB\t%s,%s,%s,%s", v[0], v[1], v[2], v[3]);
-        emit("FDB\t%s,%s,%s,%s", v[4], v[5], v[6], v[7]);
-        emit(".TEXT");
-    }
     if (imports.len)
         fputc('\n', out);
     for (int i = 0; i < imports.len; i++)
         emit("IMPORT\t%s", (const char *)imports.items[i]);
+    if (bss_imports.len) {
+        emit(".BSS");
+        for (int i = 0; i < bss_imports.len; i++)
+            emit("IMPORT\t%s", (const char *)bss_imports.items[i]);
+    }
     emit("END");
 }

@@ -1,0 +1,92 @@
+/* Element addressing on the 6801, whose indexed offsets are 0 to 255:
+   BASED variables at constant offsets past 255, BYTE subscripts added
+   with ABX (elements of 1 to 4 bytes) or multiplied with MUL, ADDRESS
+   subscripts, members with two computed subscripts, and the DO CASE
+   table with BYTE and ADDRESS selectors.  Expected values in comments. */
+OFFS: DO;
+PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
+DECLARE BIG (300) BYTE, WIDE (200) ADDRESS;
+DECLARE P ADDRESS, BB BASED P (300) BYTE, BW BASED P (200) ADDRESS;
+DECLARE T (10) STRUCTURE (A ADDRESS, C BYTE);           /* 3 bytes */
+DECLARE Q (4) STRUCTURE (K BYTE, V (3) ADDRESS);        /* 7 bytes */
+DECLARE F (5) STRUCTURE (X ADDRESS, Y ADDRESS);         /* 4 bytes */
+DECLARE (I, J, K) BYTE, (W, R) ADDRESS;
+
+PICK: PROCEDURE (S) BYTE;
+    DECLARE S ADDRESS, B BYTE;
+    B = 9;
+    DO CASE S;
+        B = 0;
+        B = 1;
+        B = 2;
+    END;
+    RETURN B;
+END PICK;
+
+PICKB: PROCEDURE (S) BYTE;
+    DECLARE (S, B) BYTE;
+    B = 9;
+    DO CASE S;
+        B = 10;
+        B = 11;
+    END;
+    RETURN B;
+END PICKB;
+
+P = .BIG;
+BB(280) = 77;                           /* constant offset past 255 */
+CALL PUTDEC(BIG(280));                  /* 77 */
+CALL PUTDEC(BB(280) + 1);               /* 78 */
+P = .WIDE;
+BW(150) = 4321;                         /* byte offset 300 */
+CALL PUTDEC(WIDE(150));                 /* 4321 */
+CALL PUTDEC(BW(150));                   /* 4321 */
+CALL PUTDEC(.BW(150) - .WIDE);          /* 300 */
+BW(127) = 55;                           /* byte offset 254: 254,X and 255,X */
+CALL PUTDEC(BW(127));                   /* 55 */
+
+I = 199;
+WIDE(I) = 1999;                         /* ABX twice */
+CALL PUTDEC(WIDE(199));                 /* 1999 */
+P = .WIDE;
+CALL PUTDEC(BW(I));                     /* 1999 */
+W = 299;
+BIG(W) = 42;                            /* an ADDRESS subscript */
+CALL PUTDEC(BIG(299));                  /* 42 */
+P = .BIG;
+CALL PUTDEC(BB(W));                     /* 42 */
+
+DO I = 0 TO 9;                          /* BYTE subscript times 3: MUL */
+    T(I).A = I * 100;
+    T(I).C = I;
+END;
+W = 7;
+CALL PUTDEC(T(W).A);                    /* 700: ADDRESS subscript, RT_MUL16 */
+CALL PUTDEC(T(W).C + T(W - 1).C);       /* 13 */
+DO I = 0 TO 4;                          /* 4-byte elements: ABX four times */
+    F(I).X = I;
+    F(I).Y = 1000 + I;
+END;
+I = 3;
+CALL PUTDEC(F(I).Y - F(I).X);           /* 1000 */
+
+DO I = 0 TO 3;                          /* two computed subscripts */
+    DO J = 0 TO 2;
+        Q(I).V(J) = I * 10 + J;
+    END;
+END;
+I = 2; J = 1; W = 3;
+CALL PUTDEC(Q(I).V(J));                 /* 21 */
+CALL PUTDEC(Q(W).V(I));                 /* 32 */
+K = 3;
+CALL PUTDEC(Q(K - 1).V(J + 1));         /* 22 */
+
+R = 0;                                  /* DO CASE: ADDRESS selector */
+DO W = 0 TO 3;
+    R = R * 10 + PICK(W);
+END;
+CALL PUTDEC(R);                         /* 129 */
+CALL PUTDEC(PICK(0FFFFH));              /* 9: out of range */
+CALL PUTDEC(PICK(8002H));               /* 9: twice it wraps */
+CALL PUTDEC(PICKB(1) + PICKB(255));     /* 11 + 9 = 20 */
+END OFFS;

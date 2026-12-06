@@ -22,6 +22,8 @@ AR01      ?= ar01
 LD01      ?= ld01
 OBJCOPY01 ?= objcopy01
 export SIM6801 AS01 LD01 OBJCOPY01
+# the fuzz suite builds its generator with the same C compiler
+export CC
 
 PREFIX ?= /usr/local
 BINDIR ?= $(PREFIX)/bin
@@ -29,9 +31,6 @@ MANDIR ?= $(PREFIX)/share/man
 DATADIR ?= $(PREFIX)/share
 MANPAGES := docs/man/plmc01.1
 
-# M2: the runtime is the 6801's; plmc01's code generator still emits
-# plm09's 6809 assembly until M3 rewrites it.
-#
 # The runtime for ld01, built in place so that -Lruntime -Lruntime/TARGET
 # finds it in the source tree as in the installed one: crtplm.o (the
 # start-up code, ld01 -Cplm), libplm.a (one module per routine, so ld01
@@ -136,11 +135,11 @@ srpm: $(TARBALL) $(DOCPATCH)
 
 .FORCE:
 
-# M2: the suites that can pass: rt (the runtime, with mc6801-tools and
-# sim6801) and those that need only plmc01, python3 and groff.  run and
-# fuzz (M3) and obj (M4) wait for the 6801 code generator: until then
-# run_tests.sh reports them skipped.
-test: rt-test man-test lex-test parse-test err-test
+# M3: every suite but obj (programs of several modules, M4), which
+# run_tests.sh reports skipped; the run suite skips its tests that need
+# M4.  rt, run and fuzz use mc6801-tools and sim6801, the others only
+# plmc01, python3 and groff.
+test: rt-test man-test lex-test parse-test err-test run-test fuzz-test
 
 man-test lex-test parse-test err-test rt-test run-test obj-test: all
 	tests/run_tests.sh $(@:-test=)

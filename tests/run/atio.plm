@@ -1,4 +1,4 @@
-/* LDARGS: -T0100 */
+/* LDARGS: -T0x0100 */
 /* Device registers as a BYTE array AT their address, the 6809's way of
    doing what INPUT and OUTPUT (PL/M-80 manual 11.1.1, 11.2.1, not
    supported) do on the 8080: sim6809's I/O block is at $FF00, where IO(0)

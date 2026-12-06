@@ -1,4 +1,5 @@
 /* PLMCARGS: --vectors */
+/* M4: INTERRUPT procedures and --vectors */
 /* INTERRUPT procedures, ENABLE and DISABLE (PL/M-80 manual 8.1.6), driven
    by sim6809's interrupt lines and timer, reached through AT variables.
    Expected values in comments. */
