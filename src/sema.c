@@ -25,7 +25,7 @@
 Vec sema_vars;      /* Symbol*: every variable, for the data section */
 Vec sema_procs;     /* Proc*: every procedure, in declaration order */
 int sema_goto_out;  /* some GOTO leaves a procedure */
-int sema_reentrant; /* some procedure is REENTRANT (Y is a frame pointer) */
+int sema_reentrant; /* some procedure is REENTRANT (has a stack frame) */
 Vec sema_public_labels;
 int sema_carry, sema_half, sema_result;
 int sema_uses_copy, sema_uses_time, sema_uses_parity, sema_uses_memory;
@@ -76,6 +76,8 @@ static void add_call_edge(Scope *scope, Proc *callee)
 {
     Proc *caller = scope->proc;
 
+    if (caller && callee->external)
+        caller->calls_external = 1;     /* may run anything, MOVE too */
     if (!caller || callee->external)
         return;
     for (int i = 0; i < caller->callees.len; i++)
@@ -277,6 +279,8 @@ static int check_value_builtin(Expr *e, Scope *scope, int as_call)
         break;
     case BI_MOVE:
         sema_uses_copy = 1;
+        if (scope->proc)
+            scope->proc->moves = 1;
         break;
     default:
         break;
@@ -684,12 +688,12 @@ static const char *as01_reserved(const char *name)
 }
 
 /* REENTRANT: lay out the stack frame once the body has been checked.
-   Y points at the locals; above them are the saved Y, the return address
-   and the arguments, the last one nearest:
-       0,Y ... frame_size-1,Y   locals, in declaration order
-       frame_size,Y             caller's Y
-       frame_size+2,Y           return address
-       frame_size+4,Y ...       arguments, last to first  */
+   Offsets are from S + 1 as it is between statements (the X that TSX
+   gives there; codegen adds the bytes pushed since, `depth`): the locals,
+   then the return address and the arguments, the last one nearest:
+       0 ... frame_size-1       locals, in declaration order
+       frame_size               return address
+       frame_size+2 ...         arguments, last to first  */
 static void layout_frame(Proc *p)
 {
     unsigned long off = 0;
@@ -705,13 +709,13 @@ static void layout_frame(Proc *p)
         error_at(p->loc, "the variables of REENTRANT procedure %s take more than 32767 bytes",
                  p->name);
     p->frame_size = (unsigned)off;
-    off += 4;
+    off += 2;
     for (int i = p->params.len - 1; i >= 0; i--) {
         Symbol *v = ((VarDecl *)p->params.items[i])->sym;
         v->frame_off = (unsigned)off;
         off += type_size(v->type);
     }
-    p->arg_size = (unsigned)off - p->frame_size - 4;
+    p->arg_size = (unsigned)off - p->frame_size - 2;
 }
 
 /* does s always end with RETURN, HALT or GOTO?  (for the warning about
@@ -757,9 +761,10 @@ static void declare_proc(Proc *p, Scope *scope)
         if (p->ret != TY_NONE || p->params.len)
             error_at(p->interrupt_loc, "INTERRUPT procedure %s must be untyped and have no "
                      "parameters", p->name);
-        if (n >= INTERRUPTS)
-            error_at(p->interrupt_loc, "INTERRUPT %d: the 6809's interrupts are 0 (IRQ), "
-                     "1 (FIRQ) and 2 (NMI)", n);
+        if (n >= INTERRUPTS || n == INT_SWI)
+            error_at(p->interrupt_loc, "INTERRUPT %d: the 6801's interrupts are 0 (SCI), "
+                     "1 (timer overflow), 2 (output compare), 3 (input capture), 4 (IRQ) "
+                     "and 6 (NMI)", n);
         if (sema_interrupt[n])
             error_at(p->interrupt_loc, "INTERRUPT %d is already used by procedure %s", n,
                      sema_interrupt[n]->name);

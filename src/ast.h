@@ -158,8 +158,10 @@ typedef struct Proc {
     struct Symbol *sym;
     Vec callees;            /* Proc*: set by sema */
     int visit;              /* recursion check: last search that visited it */
-    unsigned frame_size;    /* REENTRANT: bytes of locals below the saved Y */
+    unsigned frame_size;    /* REENTRANT: bytes of locals below the return address */
     unsigned arg_size;      /* REENTRANT: bytes of arguments the caller pushes */
+    int moves;              /* sema: has a MOVE (RT_COPY) */
+    int calls_external;     /* sema: calls an EXTERNAL procedure */
 } Proc;
 
 typedef enum DeclKind { D_VAR, D_PROC, D_LABEL } DeclKind;

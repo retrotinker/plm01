@@ -1,0 +1,40 @@
+/* PLMCARGS: --vectors */
+/* SIMARGS: --rom 0xFFF0 --reset */
+/* --vectors: the vector table at $FFF0, linked with runtime/vectors.ld,
+   in ROM (sim6801 --rom: PLM_SETINT's stores are ignored), and the run
+   started through the reset vector (--reset).  INTERRUPT 1 and SWI (5)
+   have no procedure: their vectors are 0.  The entries RT_INTn come in
+   the order of n, so the vectors increase.  Expected values in comments. */
+VECS: DO;
+PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
+DECLARE VEC(8) ADDRESS AT (0FFF0H);
+DECLARE INTSET BYTE AT (0FF06H), INTCLR BYTE AT (0FF07H);
+DECLARE (HITS, LAST) BYTE;
+
+SCI: PROCEDURE INTERRUPT 0; LAST = 0; END SCI;
+OCF: PROCEDURE INTERRUPT 2; LAST = 2; END OCF;
+ICF: PROCEDURE INTERRUPT 3; LAST = 3; END ICF;
+IRQ: PROCEDURE INTERRUPT 4;
+    INTCLR = 1; LAST = 4; HITS = HITS + 1;
+END IRQ;
+NMI: PROCEDURE INTERRUPT 6;
+    LAST = 6; HITS = HITS + 1;
+END NMI;
+
+CALL PUTDEC(VEC(1));                            /* 0 */
+CALL PUTDEC(VEC(5));                            /* 0 */
+CALL PUTDEC(VEC(0) <> 0);                       /* 255 */
+CALL PUTDEC(VEC(0) < VEC(2) AND VEC(2) < VEC(3) AND VEC(3) < VEC(4)
+    AND VEC(4) < VEC(6));                       /* 255 */
+CALL PUTDEC(VEC(7) <> 0);                       /* 255: reset */
+VEC(1) = 1234;                                  /* ROM: ignored */
+CALL PUTDEC(VEC(1));                            /* 0 */
+HITS = 0;
+INTSET = 1;                                     /* IRQ, masked */
+CALL PUTDEC(HITS);                              /* 0 */
+ENABLE;
+CALL PUTDEC(LAST);                              /* 4 */
+INTSET = 4;                                     /* NMI */
+CALL PUTDEC(LAST);                              /* 6 */
+CALL PUTDEC(HITS);                              /* 2 */
+END VECS;

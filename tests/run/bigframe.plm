@@ -1,0 +1,75 @@
+/* REENTRANT frames bigger than an indexed offset reaches (0 to 255 on the
+   6801): variables, elements and parameters past 255 bytes from S, where
+   plmc01 computes X instead of using TSX and an offset; frames and
+   argument lists of more than 16 bytes, which are allocated and dropped
+   with computed stack pointers.  Each check prints 1 if it holds.
+   Expected values in comments. */
+BIGF: DO;
+PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
+DECLARE (G, H) ADDRESS, GB BYTE;
+
+/* everything after BIG is far into the frame, and so are N and K */
+FAR: PROCEDURE (N, K) ADDRESS REENTRANT;
+    DECLARE N ADDRESS, K BYTE;
+    DECLARE BIG(300) BYTE, W(20) ADDRESS, (A, B) BYTE, (C, P) ADDRESS,
+        PB BASED P BYTE, PW BASED P (2) ADDRESS, I BYTE, J ADDRESS,
+        PT(3) STRUCTURE (X BYTE, Y ADDRESS), S ADDRESS;
+    IF N = 0 THEN RETURN K;
+    A = K;
+    B = A + 1;
+    C = N * 3;
+    CALL PUTDEC(A + B = K + K + 1);             /* 255 per level */
+    S = 0;
+    DO I = 0 TO 19;                             /* loop variable far away */
+        W(I) = C + I;
+    END;
+    DO J = 290 TO 299;                          /* and an ADDRESS one */
+        BIG(J) = LOW(J);
+    END;
+    DO I = 0 TO 19;
+        S = S + W(I);
+    END;
+    IF S <> 20 * C + 190 THEN CALL PUTDEC(1111);
+    J = 299;
+    IF BIG(J) <> 43 OR BIG(290) <> 34 THEN CALL PUTDEC(2222);
+    P = .BIG(295);                              /* a BASED view of the frame */
+    IF PB <> 39 THEN CALL PUTDEC(3333);
+    PB = 7;
+    IF BIG(295) <> 7 THEN CALL PUTDEC(4444);
+    P = .W;
+    IF PW(1) <> C + 1 THEN CALL PUTDEC(5555);
+    PT(2).X = A;
+    PT(2).Y = C;
+    I = 2;
+    IF PT(I).Y <> C OR PT(I).X <> K THEN CALL PUTDEC(6666);
+    /* operators with far operands: + - PLUS * / MOD AND compare */
+    IF (C - N) / N <> 2 OR C MOD N <> 0 OR A * B <> DOUBLE(K) * (K + 1)
+        OR (C AND 0FFH) <> (N * 3 AND 0FFH) OR N * C <> 3 * N * N
+        OR C + N <> 4 * N THEN CALL PUTDEC(7777);
+    RETURN FAR(N - 1, K + 1) + N + C;            /* each level adds 4 * N */
+END FAR;
+
+/* 20 bytes of arguments, 17 bytes of locals */
+MANY: PROCEDURE (A, B, C, D, E, F, G, H, I, J) ADDRESS REENTRANT;
+    DECLARE (A, B, C, D, E, F, G, H, I, J) ADDRESS, L(17) BYTE;
+    L(16) = 1;
+    L(0) = LOW(J);
+    RETURN A + B + C + D + E + F + G + H + I + J + L(16) + L(0);
+END MANY;
+
+/* exactly 16 bytes of locals (the largest pushed a byte at a time) and an
+   untyped procedure */
+SIXTEEN: PROCEDURE (X) REENTRANT;
+    DECLARE X BYTE, L(15) BYTE;
+    L(14) = X;
+    GB = L(14) + 1;
+END SIXTEEN;
+
+G = FAR(5, 1);
+CALL PUTDEC(G);                                 /* 6 + 4 * 15 = 66 */
+CALL PUTDEC(MANY(1, 2, 3, 4, 5, 6, 7, 8, 9, 10));   /* 55 + 1 + 10 = 66 */
+CALL SIXTEEN(41);
+CALL PUTDEC(GB);                                /* 42 */
+H = MANY(G, G, G, G, G, G, G, G, G, MANY(0, 0, 0, 0, 0, 0, 0, 0, 0, 1));
+CALL PUTDEC(H);                                 /* 9 * 66 + 3 + 1 + 3 = 601 */
+END BIGF;

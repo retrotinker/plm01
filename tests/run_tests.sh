@@ -1,19 +1,13 @@
 #!/usr/bin/env bash
 # plm01 test runner.
-#   run_tests.sh rt|man|lex|parse|err|run   run one suite
+#   run_tests.sh rt|man|lex|parse|err|run|obj   run one suite
 #   run_tests.sh fuzz [N]                   N random programs (default 200)
 #   run_tests.sh one FILE.plm               compile, run, print the output
-#   run_tests.sh obj                        skipped until M4 (see below)
 # man, lex, parse and err need only plmc01, python3 and groff.  rt, run,
-# fuzz and one assemble with mc6801-tools' as01, link with ld01 and
+# obj, fuzz and one assemble with mc6801-tools' as01, link with ld01 and
 # objcopy01 and run in sim6801 (--io 0xFF00): need_tools() looks them up
 # (on PATH, or AS01=, LD01=, OBJCOPY01=, SIM6801=) only when such a suite
 # runs.
-#
-# Until milestone M4 (REENTRANT and INTERRUPT procedures, --vectors,
-# programs of several modules), the run suite skips the tests that need
-# it, which say why in a line "/* M4: ... */" among their first three;
-# exprgen writes only programs without REENTRANT (-n); and obj is skipped.
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -32,15 +26,8 @@ need_tools() {
     SIMIO=(--io 0xFF00)
 }
 
-# a suite that needs what a later milestone brings: reported and skipped
-not_yet() {    # $1 = suite, $2 = milestone and what it brings
-    echo "$1: not yet: needs $2 (skipped)"
-    exit 0
-}
-
 pass=0
 fail=0
-skip=0
 mkdir -p "$OUT"
 
 ok()  { pass=$((pass + 1)); }
@@ -148,22 +135,12 @@ suite_golden() {    # $1 = dir, $2 = plmc01 flag, $3 = expected extension
     done
 }
 
-# the reason a test waits for milestone M4, if it does: a line
-# "/* M4: reason */" among its first three
-m4_reason() {
-    sed -n '1,3s/^\/\* M4: \(.*\) \*\/$/\1/p' "$1"
-}
-
 suite_err() {
-    local f name act want args why
+    local f name act want args
     for f in "$ROOT"/tests/err/*.plm; do
         [ -e "$f" ] || continue
         name=err/$(basename "$f" .plm)
         act=$OUT/err-$(basename "$f" .plm).stderr
-        why=$(m4_reason "$f")
-        if [ -n "$why" ]; then
-            echo "SKIP $name: M4: $why"; skip=$((skip + 1)); continue
-        fi
         args=$(sed -n '1s/^\/\* PLMCARGS: \(.*\) \*\/$/\1/p' "$f")
         # shellcheck disable=SC2086
         if "$PLMC" $args -o "$OUT/err.s" "$f" 2>"$act" >/dev/null; then
@@ -178,13 +155,15 @@ suite_err() {
 
 # compile, assemble, link (at $0100) and run; stdout plus "rc=N" goes to
 # $2.  A first line "/* PLMCARGS: ... */" in the source passes extra
-# compiler options, and a "/* LDARGS: ... */" line in the first two ld01
-# options (such as -T0x2000).  With --vectors, runtime/vectors.ld has the
-# linker write the S-records itself (plm09's ld09 script until M4).
+# compiler options, a "/* LDARGS: ... */" line in the first two ld01
+# options (such as -T0x2000), and a "/* SIMARGS: ... */" line in the first
+# three sim6801 options (such as --rom 0xFFF0).  With --vectors,
+# runtime/vectors.ld has the linker write the S-records itself.
 build_and_run() {
-    local base=${2%.stdout} args ldargs
+    local base=${2%.stdout} args ldargs simargs
     args=$(sed -n '1s/^\/\* PLMCARGS: \(.*\) \*\/$/\1/p' "$1")
     ldargs=$(sed -n '1,2s/^\/\* LDARGS: \(.*\) \*\/$/\1/p' "$1")
+    simargs=$(sed -n '1,3s/^\/\* SIMARGS: \(.*\) \*\/$/\1/p' "$1")
     # shellcheck disable=SC2086
     compile_plm "$1" "$base" $args || return 10
     if [[ " $args " == *" --vectors "* ]]; then
@@ -195,20 +174,17 @@ build_and_run() {
         link_prog "$base.aout" sim 0100 $ldargs "$base.o" && convert "$base.aout" srec "$base.s19" ||
             return 11
     fi
-    "$SIM" "${SIMIO[@]}" "$base.s19" <"${3:-/dev/null}" >"$2" 2>"$base.sim.err"
+    # shellcheck disable=SC2086
+    "$SIM" "${SIMIO[@]}" $simargs "$base.s19" <"${3:-/dev/null}" >"$2" 2>"$base.sim.err"
     echo "rc=$?" >>"$2"
 }
 
 suite_run() {
-    local f name act exp why
+    local f name act exp
     need_tools
     for f in "$ROOT"/tests/run/*.plm; do
         [ -e "$f" ] || continue
         name=run/$(basename "$f" .plm)
-        why=$(m4_reason "$f")
-        if [ -n "$why" ]; then
-            echo "SKIP $name: M4: $why"; skip=$((skip + 1)); continue
-        fi
         act=$OUT/run-$(basename "$f" .plm).stdout
         build_and_run "$f" "$act" "$( [ -e "${f%.plm}.in" ] && echo "${f%.plm}.in")" \
             || { bad "$name" "build failed"; continue; }
@@ -280,8 +256,7 @@ suite_fuzz() {
     fi
     "${CC:-cc}" -std=c11 -O2 -Wall -Wextra -Werror -o "$gen" "$ROOT/tests/gen/exprgen.c" || { bad fuzz "generator build"; return; }
     for seed in $(seq 1 "$n"); do
-        # -n: no REENTRANT procedure until M4
-        "$gen" -n "$seed" "$OUT/fuzz.plm" "$OUT/fuzz.out"
+        "$gen" "$seed" "$OUT/fuzz.plm" "$OUT/fuzz.out"
         act=$OUT/fuzz.stdout
         echo "rc=0" >>"$OUT/fuzz.out"
         if ! build_and_run "$OUT/fuzz.plm" "$act"; then
@@ -304,7 +279,7 @@ case ${1:-} in
     rt)    suite_rt ;;
     run)   suite_run ;;
     fuzz)  suite_fuzz "${2:-200}" ;;
-    obj)   not_yet obj "programs of several modules (M4)" ;;
+    obj)   suite_obj ;;
     one)
         [ -n "${2:-}" ] || { echo "usage: $0 one FILE.plm" >&2; exit 2; }
         need_tools
@@ -317,6 +292,6 @@ esac
 if [ $((pass + fail)) -eq 0 ] && [ "$1" != fuzz ]; then
     echo "$1: no tests"
 else
-    echo "$1: $pass passed, $fail failed$( [ "$skip" -gt 0 ] && echo ", $skip skipped")"
+    echo "$1: $pass passed, $fail failed"
 fi
 [ "$fail" -eq 0 ]

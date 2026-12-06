@@ -1,19 +1,21 @@
 /* PLMCARGS: --vectors */
-/* M4: INTERRUPT procedures and --vectors */
 /* INTERRUPT procedures, ENABLE and DISABLE (PL/M-80 manual 8.1.6), driven
-   by sim6809's interrupt lines and timer, reached through AT variables.
-   Expected values in comments. */
+   by sim6801's interrupt lines and timer (its I/O block at $FF00),
+   reached through AT variables.  INTERRUPT n is the 6801's vector at
+   $FFF0 + 2n: 4 is IRQ, 6 NMI.  Expected values in comments. */
 INTS: DO;
 PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
 DECLARE INTSET BYTE AT (0FF06H);    /* write: assert lines; read: lines */
 DECLARE INTCLR BYTE AT (0FF07H);    /* write: release lines */
-DECLARE (TIMHI, TIMLO) BYTE AT (0FF08H);    /* IRQ every N instructions */
-DECLARE TIMLINE BYTE AT (0FF0AH);   /* which line the timer asserts */
-DECLARE (TICKS, FAST, NMIS, CHECKS, BAD) ADDRESS, I BYTE;
-DECLARE (R, M, K, RR, MM) ADDRESS;
+DECLARE (TIMHI, TIMLO) BYTE AT (0FF08H);    /* lines every N instructions */
+DECLARE TIMLINE BYTE AT (0FF0AH);   /* which lines the timer asserts */
+DECLARE (TICKS, NMIS, CHECKS, BAD) ADDRESS, (I, K, LEAVE, ORDER) BYTE;
+DECLARE (R, M, KK, RR, MM) ADDRESS;
+DECLARE SRC(4) BYTE INITIAL (1, 2, 3, 4), DST(4) BYTE;
+DECLARE BUF1(40) BYTE, BUF2(40) BYTE;
 
-/* the manual's case for REENTRANT: used by the main program and by an
-   interrupt procedure that may interrupt it */
+/* the manual's case for REENTRANT: used by the main program and by
+   interrupt procedures that may interrupt it */
 SUM$TO: PROCEDURE (N) ADDRESS REENTRANT;
     DECLARE N ADDRESS;
     IF N = 0 THEN RETURN 0;
@@ -26,24 +28,28 @@ TIMER: PROCEDURE (N);
     TIMLO = N;                      /* starts it; 0 stops it */
 END TIMER;
 
-TICK: PROCEDURE INTERRUPT 0;        /* IRQ */
+TICK: PROCEDURE INTERRUPT 4;        /* IRQ */
     INTCLR = 1;                     /* acknowledge: release the line */
     TICKS = TICKS + 1;
+    IF ORDER = 0 THEN ORDER = 1;
     IF SUM$TO(10) <> 55 THEN BAD = BAD + 1;
     CHECKS = CHECKS + 1;
 END TICK;
 
-QUICK: PROCEDURE INTERRUPT 1;       /* FIRQ */
-    INTCLR = 2;
-    FAST = FAST + 1;
-END QUICK;
-
-PANIC: PROCEDURE INTERRUPT 2;       /* NMI: leaves for good */
+/* NMI: counts, also using SUM$TO and MOVE (whose words its entry code
+   saves), or leaves for good */
+NONMASK: PROCEDURE INTERRUPT 6;
+    INTCLR = 4;
     NMIS = NMIS + 1;
-    GOTO RECOVER;
-END PANIC;
+    IF ORDER = 0 THEN ORDER = 2;
+    IF LEAVE THEN GOTO RECOVER;
+    IF SUM$TO(5) <> 15 THEN BAD = BAD + 1;
+    DST(0), DST(3) = 0;
+    CALL MOVE(4, .SRC, .DST);
+    IF DST(0) <> 1 OR DST(3) <> 4 THEN BAD = BAD + 1;
+END NONMASK;
 
-TICKS, FAST, NMIS, CHECKS, BAD = 0;
+TICKS, NMIS, CHECKS, BAD, LEAVE = 0;
 
 /* nothing happens while interrupts are disabled */
 DISABLE;
@@ -54,21 +60,25 @@ ENABLE;                                         /* taken at once */
 CALL PUTDEC(TICKS);                             /* 1 */
 CALL PUTDEC(INTSET);                            /* 0 */
 
-/* DISABLE masks IRQ (and FIRQ) again */
+/* DISABLE masks IRQ again */
 DISABLE;
-INTSET = 3;
-CALL PUTDEC(TICKS + FAST);                      /* 1 */
-INTCLR = 3;
+INTSET = 1;
+CALL PUTDEC(TICKS);                             /* 1 */
+INTCLR = 1;
 ENABLE;
 
-/* FIRQ, and both lines at once (FIRQ first) */
-INTSET = 2;
-CALL PUTDEC(FAST);                              /* 1 */
+/* NMI, which DISABLE doesn't mask, and both lines at once (NMI first) */
+INTSET = 4;
+CALL PUTDEC(NMIS);                              /* 1 */
 DISABLE;
-INTSET = 3;
+INTSET = 4;
+CALL PUTDEC(NMIS);                              /* 2: taken all the same */
 ENABLE;
-CALL PUTDEC(FAST);                              /* 2 */
+ORDER = 0;
+INTSET = 5;
+CALL PUTDEC(NMIS);                              /* 3 */
 CALL PUTDEC(TICKS);                             /* 2 */
+CALL PUTDEC(ORDER);                             /* 2: NMI first */
 
 /* a CALLed interrupt procedure enables interrupts when it returns */
 DISABLE;
@@ -89,20 +99,34 @@ CALL PUTDEC(BAD);                               /* 0 */
 CALL PUTDEC(TICKS > 50);                        /* 255: many interrupts */
 CALL PUTDEC(TICKS = CHECKS);                    /* 255 */
 
-/* FIRQ from the timer, in the middle of the main program's arithmetic:
-   the FIRQ entry code must save the registers FIRQ doesn't */
-FAST = 0;
-TIMLINE = 2;
-CALL TIMER(23);
+/* NMI from the timer, in the middle of the main program's arithmetic,
+   SUM$TO and MOVE (the NMI procedure uses them too), with IRQ disabled
+   (which doesn't stop NMI).  NMI can interrupt its own procedure, so the
+   period must be longer than that takes (some 300 instructions). */
+NMIS = 0;
+DISABLE;
+TIMLINE = 4;
+CALL TIMER(500);
 DO I = 1 TO 200;
     R = I * 3 + I / 7;
     M = (R - I) * 2 + (I AND 0FH);
     IF M <> (I * 3 + I / 7 - I) * 2 + (I MOD 16) THEN BAD = BAD + 1;
+    IF SUM$TO(I) <> I * (I + 1) / 2 THEN BAD = BAD + 1;
+    DO K = 0 TO 39;
+        BUF1(K) = I + K;
+        BUF2(K) = 0;
+    END;
+    CALL MOVE(40, .BUF1, .BUF2);
+    DO K = 0 TO 39;
+        IF BUF2(K) <> I + K THEN BAD = BAD + 1;
+    END;
+    IF DST(1) <> 2 OR DST(2) <> 3 THEN BAD = BAD + 1;
 END;
 CALL TIMER(0);
 TIMLINE = 1;
+ENABLE;
 CALL PUTDEC(BAD);                               /* 0 */
-CALL PUTDEC(FAST > 50);                         /* 255 */
+CALL PUTDEC(NMIS > 50);                         /* 255 */
 
 /* 32-bit counting with PLUS while the IRQ procedure (which adds too)
    interrupts it: the entry code keeps the interrupted carry.  Adding
@@ -110,27 +134,29 @@ CALL PUTDEC(FAST > 50);                         /* 255 */
    PLUS that lost the carry would show.  M:R is then counted again with
    interrupts off. */
 TICKS = 0;
-R, M, K = 0;
+R, M, KK = 0;
 CALL TIMER(400);
 DO WHILE TICKS < 30;
     R = R + 0FFFFH;
     M = M PLUS 0;
-    K = K + 1;
+    KK = KK + 1;
 END;
 CALL TIMER(0);
 DISABLE;
 RR, MM = 0;
-DO WHILE K > 0;
+DO WHILE KK > 0;
     RR = RR + 0FFFFH;
     MM = MM PLUS 0;
-    K = K - 1;
+    KK = KK - 1;
 END;
 ENABLE;
 CALL PUTDEC(M > 100);                           /* 255: carries happened */
 CALL PUTDEC(M = MM AND R = RR);                 /* 255 */
 
 /* NMI can't be disabled; its procedure GOes TO RECOVER, so interrupts
-   stay disabled */
+   stay disabled (I was set when it was taken, and no RTI clears it) */
+NMIS = 0;
+LEAVE = 1;
 INTSET = 4;
 CALL PUTDEC(999);                               /* not reached */
 RECOVER:

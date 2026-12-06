@@ -135,11 +135,9 @@ srpm: $(TARBALL) $(DOCPATCH)
 
 .FORCE:
 
-# M3: every suite but obj (programs of several modules, M4), which
-# run_tests.sh reports skipped; the run suite skips its tests that need
-# M4.  rt, run and fuzz use mc6801-tools and sim6801, the others only
-# plmc01, python3 and groff.
-test: rt-test man-test lex-test parse-test err-test run-test fuzz-test
+# every suite: rt, run, obj and fuzz use mc6801-tools and sim6801, the
+# others only plmc01, python3 and groff
+test: rt-test man-test lex-test parse-test err-test run-test obj-test fuzz-test
 
 man-test lex-test parse-test err-test rt-test run-test obj-test: all
 	tests/run_tests.sh $(@:-test=)

@@ -17,7 +17,7 @@ static void usage(FILE *f)
             "usage: plmc01 [options] file.plm\n"
             "  -o FILE       output assembly file, for as01 (default: stdout)\n"
             "  -I DIR        look for $INCLUDE files in DIR too\n"
-            "  --vectors     also emit the vector table (not yet: milestone M4)\n"
+            "  --vectors     also emit the vector table, $FFF0-$FFFF (main module only)\n"
             "  --tokens      print the token stream and stop\n"
             "  --ast         print the syntax tree and stop\n"
             "  -h, --help    print this summary\n"

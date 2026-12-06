@@ -1,1 +1,1 @@
-1:21: error: INTERRUPT 3: the 6809's interrupts are 0 (IRQ), 1 (FIRQ) and 2 (NMI)
+1:21: error: INTERRUPT 5: the 6801's interrupts are 0 (SCI), 1 (timer overflow), 2 (output compare), 3 (input capture), 4 (IRQ) and 6 (NMI)

@@ -1,4 +1,3 @@
-/* M4: COPY is REENTRANT (move.plm has the rest without it) */
 /* MOVE, MEMORY, STACKPTR and TIME (PL/M-80 manual 11.1.5, 11.1.6, 11.2).
    Expected values in comments. */
 MEM: DO;

@@ -1,0 +1,1 @@
+1:21: error: INTERRUPT 7: the 6801's interrupts are 0 (SCI), 1 (timer overflow), 2 (output compare), 3 (input capture), 4 (IRQ) and 6 (NMI)

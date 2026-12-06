@@ -34,7 +34,7 @@ typedef struct Symbol {
     Proc *proc;             /* SYM_PROC */
     Proc *owner;            /* SYM_LABEL: enclosing procedure, NULL in main;
                                ST_FRAME variable: its procedure */
-    unsigned frame_off;     /* ST_FRAME: offset from Y */
+    unsigned frame_off;     /* ST_FRAME: offset from S + 1 between statements */
     int pending;            /* REENTRANT procedure not declared yet */
     Predef predef;          /* MEMORY, STACKPTR */
     int label_declared;     /* SYM_LABEL from a LABEL declaration */

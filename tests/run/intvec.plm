@@ -1,0 +1,55 @@
+/* INTERRUPT 0 to 3, the 6801's on-chip interrupts (SCI, timer overflow,
+   output compare, input capture), which sim6801 can't raise: PLM_SETINT
+   must have stored each entry in its vector at $FFF0 + 2n, and copying it
+   to IRQ's vector and raising IRQ must run its procedure.  Expected values
+   in comments. */
+INTVEC: DO;
+PUTDEC: PROCEDURE (N) EXTERNAL; DECLARE N ADDRESS; END PUTDEC;
+DECLARE VEC(8) ADDRESS AT (0FFF0H);
+DECLARE INTSET BYTE AT (0FF06H), INTCLR BYTE AT (0FF07H);
+DECLARE ENTRY(5) ADDRESS, (HITS, LAST, I, J, DIFFER) BYTE;
+
+SCI: PROCEDURE INTERRUPT 0;
+    INTCLR = 1; LAST = 0; HITS = HITS + 1;
+END SCI;
+TOF: PROCEDURE INTERRUPT 1;
+    INTCLR = 1; LAST = 1; HITS = HITS + 1;
+END TOF;
+OCF: PROCEDURE INTERRUPT 2;
+    INTCLR = 1; LAST = 2; HITS = HITS + 1;
+END OCF;
+ICF: PROCEDURE INTERRUPT 3;
+    INTCLR = 1; LAST = 3; HITS = HITS + 1;
+END ICF;
+IRQ: PROCEDURE INTERRUPT 4;
+    INTCLR = 1; LAST = 4; HITS = HITS + 1;
+END IRQ;
+
+/* five entries, none 0 and all different; SWI's and NMI's vectors are
+   left alone */
+DIFFER = 0FFH;
+DO I = 0 TO 4;
+    ENTRY(I) = VEC(I);
+    IF ENTRY(I) = 0 THEN DIFFER = 0;
+END;
+DO I = 0 TO 4;
+    DO J = 0 TO 4;
+        IF I <> J AND ENTRY(I) = ENTRY(J) THEN DIFFER = 0;
+    END;
+END;
+CALL PUTDEC(DIFFER);                            /* 255 */
+CALL PUTDEC(VEC(5));                            /* 0 */
+CALL PUTDEC(VEC(6));                            /* 0 */
+
+/* each entry, run as the IRQ handler */
+HITS = 0;
+DO I = 0 TO 4;
+    VEC(4) = ENTRY(I);
+    LAST = 0FFH;
+    ENABLE;
+    INTSET = 1;                                 /* taken at once */
+    DISABLE;
+    CALL PUTDEC(LAST);                          /* 0, 1, 2, 3, 4 */
+END;
+CALL PUTDEC(HITS);                              /* 5 */
+END INTVEC;

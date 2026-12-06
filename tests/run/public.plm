@@ -1,4 +1,3 @@
-/* M4: SUMTO is REENTRANT */
 /* PUBLIC procedures in a program of one module: they are called as usual,
    and each also gets an entry under its own name for EXTERNAL-style
    callers (other modules, assembly code), which must assemble in every
