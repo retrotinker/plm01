@@ -76,5 +76,4 @@ plm01: the milestones still to do (docs/DESIGN.md has the table)
     link table at $013C), which LOADM can't set up without overwriting
     another program's link
   - the microcassette (CAS0:) holds the same format; untried
-- when the maintainer asks: a GitHub repository (retrotinker/plm01), the
-  first tag and release
+- support a Micro Chroma 68 target
