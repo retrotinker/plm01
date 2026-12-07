@@ -26,19 +26,12 @@ jobs:
         with:
           repository: retrotinker/mc6801-tools
           path: mc6801-tools
-      - name: Build mc6801-tools' assembler, librarian and linker
+      # and the tests run programs in sim6801, part of mc6801-tools since
+      # its 2.5.0 (sim6801/, built against ld/m6801ops.c)
+      - name: Build mc6801-tools' assembler, librarian, linker and simulator
         run: |
-          for d in as ar ld; do make -C mc6801-tools/$d CC=${{ matrix.cc }} || exit 1; done
-          for d in as ar ld; do echo "$GITHUB_WORKSPACE/mc6801-tools/$d" >> "$GITHUB_PATH"; done
-      # the tests run programs in sim6801: its current master too
-      - uses: actions/checkout@v7
-        with:
-          repository: retrotinker/sim6801
-          path: sim6801
-      - name: Build sim6801
-        run: |
-          make -C sim6801 CC=${{ matrix.cc }}
-          echo "$GITHUB_WORKSPACE/sim6801/build" >> "$GITHUB_PATH"
+          for d in as ar ld sim6801; do make -C mc6801-tools/$d CC=${{ matrix.cc }} || exit 1; done
+          for d in as ar ld sim6801/build; do echo "$GITHUB_WORKSPACE/mc6801-tools/$d" >> "$GITHUB_PATH"; done
       # every suite; xroar-mc10 and xroar-alice skip themselves (no XRoar
       # or MC-10/Alice ROMs here); the fuzz suite builds its generator with
       # $(CC), which the Makefile exports

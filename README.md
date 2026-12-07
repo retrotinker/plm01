@@ -33,7 +33,8 @@ development**: version 0.8.1 is milestone M8, the Epson HX-20.
 Programs are assembled and linked with
 [mc6801-tools](https://github.com/retrotinker/mc6801-tools) (as01, ld01,
 ar01, objcopy01; 2.3.0 or later) and run in the tests by
-[sim6801](https://github.com/retrotinker/sim6801) (1.0.0 or later). As in
+[sim6801](https://github.com/retrotinker/mc6801-tools/tree/master/sim6801) (1.0.0 or later; part of mc6801-tools since
+2.5.0). As in
 plm09, all I/O goes through a small hooks library chosen at link time.
 
 Full manual: [docs/plmc01.pdf](docs/plmc01.pdf) (Markdown source next to it).

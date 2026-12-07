@@ -69,7 +69,7 @@ that its BASIC's `LOADM` loads from the external cassette interface (see
 Programs are assembled, linked and converted with
 [mc6801-tools](https://github.com/retrotinker/mc6801-tools) (as01, with
 `-c 6301` for the HD6301's instructions, ld01, ar01 and objcopy01), and the
-tests run them in [sim6801](https://github.com/retrotinker/sim6801),
+tests run them in [sim6801](https://github.com/retrotinker/mc6801-tools/tree/master/sim6801) (part of mc6801-tools since 2.5.0),
 whose `--io` I/O block is the one plm09's tests use in sim6809. As in plm09,
 all I/O goes through a small **hooks library** chosen at link time, so
 the compiler's output doesn't depend on the machine; there are hooks for
@@ -131,7 +131,7 @@ runtime and modules]) with as01 and ar01 from
 later (`AS01=` and `AR01=` name others). The `rt`, `run`, `obj`, `mc10`,
 `psion`, `hx20` and `fuzz` suites of `make test` (and the 6303 ones) assemble and
 link with as01, ld01 and objcopy01 and run programs in
-[sim6801](https://github.com/retrotinker/sim6801) 1.0.0 or later, found
+[sim6801](https://github.com/retrotinker/mc6801-tools/tree/master/sim6801) 1.0.0 or later (mc6801-tools' `sim6801` package), found
 on PATH or given by `LD01=`, `OBJCOPY01=` and `SIM6801=`; `xroar-mc10`
 and `xroar-alice` also run them under XRoar with the machines' ROMs, and
 `mame-psionxp` under MAME with the Psion's ROM, and they skip themselves
